@@ -74,15 +74,14 @@
         @if($errors->any())
             <div class="mb-6 p-4 rounded-xl bg-red-100 border border-red-300 text-red-800">
                 <ul class="list-disc pl-5 text-sm">
-                    @foreach($errors->all() as$err)
-                        <li>{{ \$err }}</li>
+                    @foreach($errors->all() as $err)
+                        <li>{{ $err }}</li>
                     @endforeach
                 </ul>
             </div>
         @endif
 
-        <!-- ==================== TAB: SETTINGS ==================== -->
-        @if($tab === 'settings' && in_array('settings',$permissions))
+        @if($tab === 'settings' && in_array('settings', $permissions))
         <div class="bg-white rounded-2xl shadow-sm p-6">
             <h2 class="text-xl font-bold mb-6">Profil & Pengaturan Website</h2>
             <form action="{{ route('admin.settings.update') }}" method="POST" enctype="multipart/form-data" class="space-y-5">
@@ -90,11 +89,11 @@
                 <div class="grid md:grid-cols-2 gap-4">
                     <div>
                         <label class="block text-sm font-medium mb-1">Nama Madrasah</label>
-                        <input type="text" name="school_name" value="{{ \$settings['school_name'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="school_name" value="{{ $settings['school_name'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Tagline / Slogan</label>
-                        <input type="text" name="tagline" value="{{ \$settings['tagline'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="tagline" value="{{ $settings['tagline'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Logo Madrasah (PNG/JPG)</label>
@@ -109,11 +108,11 @@
                 <div class="grid md:grid-cols-3 gap-4 pt-3 border-t">
                     <div>
                         <label class="block text-sm font-medium mb-1">Nama Kepala Madrasah</label>
-                        <input type="text" name="headmaster_name" value="{{ \$settings['headmaster_name'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="headmaster_name" value="{{ $settings['headmaster_name'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">NIP / Keterangan</label>
-                        <input type="text" name="headmaster_nip" value="{{ \$settings['headmaster_nip'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="headmaster_nip" value="{{ $settings['headmaster_nip'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Foto Kepala Madrasah</label>
@@ -123,37 +122,37 @@
 
                 <div>
                     <label class="block text-sm font-medium mb-1">Sambutan Kepala Madrasah</label>
-                    <textarea name="headmaster_quote" rows="3" class="w-full border rounded-lg px-3 py-2">{{ \$settings['headmaster_quote'] ?? '' }}</textarea>
+                    <textarea name="headmaster_quote" rows="3" class="w-full border rounded-lg px-3 py-2">{{ $settings['headmaster_quote'] ?? '' }}</textarea>
                 </div>
 
                 <div class="grid md:grid-cols-2 gap-4 pt-3 border-t">
                     <div>
                         <label class="block text-sm font-medium mb-1">Visi</label>
-                        <textarea name="vision" rows="3" class="w-full border rounded-lg px-3 py-2">{{ \$settings['vision'] ?? '' }}</textarea>
+                        <textarea name="vision" rows="3" class="w-full border rounded-lg px-3 py-2">{{ $settings['vision'] ?? '' }}</textarea>
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Misi</label>
-                        <textarea name="mission" rows="3" class="w-full border rounded-lg px-3 py-2">{{ \$settings['mission'] ?? '' }}</textarea>
+                        <textarea name="mission" rows="3" class="w-full border rounded-lg px-3 py-2">{{ $settings['mission'] ?? '' }}</textarea>
                     </div>
                 </div>
 
                 <div>
                     <label class="block text-sm font-medium mb-1">Sejarah Singkat</label>
-                    <textarea name="history" rows="3" class="w-full border rounded-lg px-3 py-2">{{ \$settings['history'] ?? '' }}</textarea>
+                    <textarea name="history" rows="3" class="w-full border rounded-lg px-3 py-2">{{ $settings['history'] ?? '' }}</textarea>
                 </div>
 
                 <div class="grid md:grid-cols-3 gap-4 pt-3 border-t">
                     <div>
                         <label class="block text-sm font-medium mb-1">Alamat</label>
-                        <input type="text" name="address" value="{{ \$settings['address'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="address" value="{{ $settings['address'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Telepon / WhatsApp</label>
-                        <input type="text" name="phone" value="{{ \$settings['phone'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="text" name="phone" value="{{ $settings['phone'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Email</label>
-                        <input type="email" name="email" value="{{ \$settings['email'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                        <input type="email" name="email" value="{{ $settings['email'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                 </div>
 
@@ -164,12 +163,11 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: PESERTA DIDIK ==================== -->
-        @if($tab === 'students' && in_array('students',$permissions))
+        @if($tab === 'students' && in_array('students', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-1">Tambah Peserta Didik (Bisa Copy-Paste Massal)</h2>
-                <p class="text-sm text-slate-500 mb-4">Masukkan nama kelas, lalu tempel (paste) daftar nama siswa dari Excel/Word — 1 baris untuk 1 siswa.</p>
+                <p class="text-sm text-slate-500 mb-4">Masukkan nama kelas, lalu tempel (paste) daftar nama siswa dari Excel/Word - 1 baris untuk 1 siswa.</p>
                 <form action="{{ route('admin.students.store') }}" method="POST" class="space-y-4">
                     @csrf
                     <div>
@@ -178,7 +176,7 @@
                     </div>
                     <div>
                         <label class="block text-sm font-medium mb-1">Daftar Nama Siswa (1 baris = 1 nama)</label>
-                        <textarea name="names_bulk" rows="6" required placeholder="Ahmad Fauzi&#10;Budi Santoso&#10;Siti Aminah" class="w-full border rounded-lg px-3 py-2"></textarea>
+                        <textarea name="names_bulk" rows="6" required placeholder="Ahmad Fauzi" class="w-full border rounded-lg px-3 py-2"></textarea>
                     </div>
                     <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
                         <i class="fa-solid fa-plus mr-1"></i> Simpan Daftar Siswa
@@ -187,7 +185,7 @@
             </div>
 
             <div class="bg-white rounded-2xl shadow-sm p-6">
-                <h3 class="font-bold text-lg mb-4">Daftar Siswa Tersimpan ({{ count(\$students) }} Siswa)</h3>
+                <h3 class="font-bold text-lg mb-4">Daftar Siswa Tersimpan ({{ count($students) }} Siswa)</h3>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left border-collapse">
                         <thead>
@@ -199,13 +197,13 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y">
-                            @forelse(\$students as $i =>$s)
+                            @forelse($students as $i => $s)
                                 <tr>
-                                    <td class="p-3">{{ \$i + 1 }}</td>
-                                    <td class="p-3 font-semibold text-emerald-700">{{ \$s['class_name'] ?? '-' }}</td>
-                                    <td class="p-3">{{ \$s['name'] ?? '-' }}</td>
+                                    <td class="p-3">{{ $i + 1 }}</td>
+                                    <td class="p-3 font-semibold text-emerald-700">{{ $s['class_name'] ?? '-' }}</td>
+                                    <td class="p-3">{{ $s['name'] ?? '-' }}</td>
                                     <td class="p-3 text-right">
-                                        <form action="{{ route('admin.students.destroy', \$s['id']) }}" method="POST" onsubmit="return confirm('Hapus siswa ini?')">
+                                        <form action="{{ route('admin.students.destroy', $s['id']) }}" method="POST" onsubmit="return confirm('Hapus siswa ini?')">
                                             @csrf @method('DELETE')
                                             <button class="text-red-600 hover:underline text-xs">Hapus</button>
                                         </form>
@@ -221,8 +219,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: GURU & TENDIK ==================== -->
-        @if($tab === 'teachers' && in_array('teachers',$permissions))
+        @if($tab === 'teachers' && in_array('teachers', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-4">Tambah Guru & Tendik</h2>
@@ -256,7 +253,7 @@
             </div>
 
             <div class="bg-white rounded-2xl shadow-sm p-6">
-                <h3 class="font-bold text-lg mb-4">Daftar Guru & Tendik ({{ count(\$teachers) }})</h3>
+                <h3 class="font-bold text-lg mb-4">Daftar Guru & Tendik ({{ count($teachers) }})</h3>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
                         <thead>
@@ -269,20 +266,20 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y">
-                            @forelse($teachers as$t)
+                            @forelse($teachers as $t)
                                 <tr>
-                                    <td class="p-3 font-medium">{{ \$t['name'] }}</td>
-                                    <td class="p-3">{{ \$t['type'] }}</td>
-                                    <td class="p-3">{{ \$t['subject'] ?: '-' }}</td>
+                                    <td class="p-3 font-medium">{{ $t['name'] }}</td>
+                                    <td class="p-3">{{ $t['type'] }}</td>
+                                    <td class="p-3">{{ $t['subject'] ?: '-' }}</td>
                                     <td class="p-3">
-                                        @if(!empty(\$t['homeroom_class']))
-                                            <span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-xs font-semibold">Wali Kelas {{ \$t['homeroom_class'] }}</span>
+                                        @if(!empty($t['homeroom_class']))
+                                            <span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded-full text-xs font-semibold">Wali Kelas {{ $t['homeroom_class'] }}</span>
                                         @else
                                             <span class="text-slate-400">-</span>
                                         @endif
                                     </td>
                                     <td class="p-3 text-right">
-                                        <form action="{{ route('admin.teachers.destroy', \$t['id']) }}" method="POST" onsubmit="return confirm('Hapus data ini?')">
+                                        <form action="{{ route('admin.teachers.destroy', $t['id']) }}" method="POST" onsubmit="return confirm('Hapus data ini?')">
                                             @csrf @method('DELETE')
                                             <button class="text-red-600 hover:underline text-xs">Hapus</button>
                                         </form>
@@ -298,29 +295,28 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: SERTIFIKAT AKREDITASI ==================== -->
-        @if($tab === 'accreditation' && in_array('accreditation',$permissions))
+        @if($tab === 'accreditation' && in_array('accreditation', $permissions))
         <div class="bg-white rounded-2xl shadow-sm p-6 max-w-2xl">
             <h2 class="text-xl font-bold mb-4">Sertifikat Akreditasi Madrasah</h2>
             <form action="{{ route('admin.accreditation.update') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
                 @csrf
                 <div>
                     <label class="block text-sm font-medium mb-1">Peringkat Akreditasi (Tampil di Kartu Depan)</label>
-                    <input type="text" name="stat_accred" required value="{{ \$settings['stat_accred'] ?? 'A' }}" placeholder="cth: A" class="w-full border rounded-lg px-3 py-2">
+                    <input type="text" name="stat_accred" required value="{{ $settings['stat_accred'] ?? 'A' }}" placeholder="cth: A" class="w-full border rounded-lg px-3 py-2">
                 </div>
                 <div>
                     <label class="block text-sm font-medium mb-1">Keterangan / Nomor SK (Opsional)</label>
-                    <input type="text" name="accreditation_desc" value="{{ \$settings['accreditation_desc'] ?? '' }}" placeholder="cth: Terakreditasi A (Unggul) - Berlaku s.d. 2029" class="w-full border rounded-lg px-3 py-2">
+                    <input type="text" name="accreditation_desc" value="{{ $settings['accreditation_desc'] ?? '' }}" placeholder="cth: Terakreditasi A (Unggul) - Berlaku s.d. 2029" class="w-full border rounded-lg px-3 py-2">
                 </div>
                 <div>
-                    <label class="block text-sm font-medium mb-1">Upload File Sertifikat (PDF, JPG, atau PNG — Maks 5MB)</label>
+                    <label class="block text-sm font-medium mb-1">Upload File Sertifikat (PDF, JPG, atau PNG - Maks 5MB)</label>
                     <input type="file" name="accreditation_file" accept=".pdf,.jpg,.jpeg,.png" class="w-full border rounded-lg px-3 py-2 text-sm">
                 </div>
 
-                @if(!empty(\$settings['accreditation_file']))
+                @if(!empty($settings['accreditation_file']))
                     <div class="p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-sm flex items-center justify-between">
                         <span class="text-emerald-800"><i class="fa-solid fa-file-circle-check mr-1"></i> File sertifikat sudah terunggah.</span>
-                        <a href="{{ asset('storage/' . \$settings['accreditation_file']) }}" target="_blank" class="text-emerald-700 font-semibold underline">Lihat File</a>
+                        <a href="{{ asset('storage/' . $settings['accreditation_file']) }}" target="_blank" class="text-emerald-700 font-semibold underline">Lihat File</a>
                     </div>
                 @endif
 
@@ -331,8 +327,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: EKSTRAKURIKULER ==================== -->
-        @if($tab === 'extracurriculars' && in_array('extracurriculars',$permissions))
+        @if($tab === 'extracurriculars' && in_array('extracurriculars', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-4">Tambah Ekstrakurikuler</h2>
@@ -359,7 +354,7 @@
             </div>
 
             <div class="bg-white rounded-2xl shadow-sm p-6">
-                <h3 class="font-bold text-lg mb-4">Daftar Ekstrakurikuler ({{ count(\$extracurriculars) }})</h3>
+                <h3 class="font-bold text-lg mb-4">Daftar Ekstrakurikuler ({{ count($extracurriculars) }})</h3>
                 <div class="overflow-x-auto">
                     <table class="w-full text-sm text-left">
                         <thead>
@@ -371,13 +366,13 @@
                             </tr>
                         </thead>
                         <tbody class="divide-y">
-                            @forelse($extracurriculars as$e)
+                            @forelse($extracurriculars as $e)
                                 <tr>
-                                    <td class="p-3 font-semibold">{{ \$e['name'] }}</td>
-                                    <td class="p-3">{{ \$e['coach'] }}</td>
-                                    <td class="p-3 text-slate-500">{{ \$e['schedule'] ?: '-' }}</td>
+                                    <td class="p-3 font-semibold">{{ $e['name'] }}</td>
+                                    <td class="p-3">{{ $e['coach'] }}</td>
+                                    <td class="p-3 text-slate-500">{{ $e['schedule'] ?: '-' }}</td>
                                     <td class="p-3 text-right">
-                                        <form action="{{ route('admin.extracurriculars.destroy', \$e['id']) }}" method="POST" onsubmit="return confirm('Hapus ekskul ini?')">
+                                        <form action="{{ route('admin.extracurriculars.destroy', $e['id']) }}" method="POST" onsubmit="return confirm('Hapus ekskul ini?')">
                                             @csrf @method('DELETE')
                                             <button class="text-red-600 hover:underline text-xs">Hapus</button>
                                         </form>
@@ -393,8 +388,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: PORTAL APLIKASI ==================== -->
-        @if($tab === 'apps' && in_array('apps',$permissions))
+        @if($tab === 'apps' && in_array('apps', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-4">Tambah Portal Aplikasi</h2>
@@ -414,13 +408,13 @@
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h3 class="font-bold text-lg mb-4">Daftar Aplikasi</h3>
                 <div class="space-y-3">
-                    @foreach($apps as$app)
+                    @foreach($apps as $app)
                         <div class="flex items-center justify-between p-3 border rounded-xl">
                             <div>
-                                <div class="font-semibold">{{ \$app->name }} <span class="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">{{ \$app->badge }}</span></div>
-                                <div class="text-xs text-slate-500">{{ \$app->url }}</div>
+                                <div class="font-semibold">{{ $app->name }} <span class="text-xs bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">{{ $app->badge }}</span></div>
+                                <div class="text-xs text-slate-500">{{ $app->url }}</div>
                             </div>
-                            <form action="{{ route('admin.apps.destroy', \$app) }}" method="POST" onsubmit="return confirm('Hapus aplikasi ini?')">
+                            <form action="{{ route('admin.apps.destroy', $app) }}" method="POST" onsubmit="return confirm('Hapus aplikasi ini?')">
                                 @csrf @method('DELETE')
                                 <button class="text-red-600 text-xs hover:underline">Hapus</button>
                             </form>
@@ -431,8 +425,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: BERITA ==================== -->
-        @if($tab === 'posts' && in_array('posts',$permissions))
+        @if($tab === 'posts' && in_array('posts', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-4">Tulis Berita Baru</h2>
@@ -450,13 +443,13 @@
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h3 class="font-bold text-lg mb-4">Daftar Berita</h3>
                 <div class="space-y-3">
-                    @foreach($posts as$post)
+                    @foreach($posts as $post)
                         <div class="flex items-center justify-between p-3 border rounded-xl">
                             <div>
-                                <div class="font-semibold">{{ \$post->title }}</div>
-                                <div class="text-xs text-slate-500">{{ $post->category }} • {{$post->created_at->format('d M Y') }}</div>
+                                <div class="font-semibold">{{ $post->title }}</div>
+                                <div class="text-xs text-slate-500">{{ $post->category }} • {{ $post->created_at->format('d M Y') }}</div>
                             </div>
-                            <form action="{{ route('admin.posts.destroy', \$post) }}" method="POST" onsubmit="return confirm('Hapus berita?')">
+                            <form action="{{ route('admin.posts.destroy', $post) }}" method="POST" onsubmit="return confirm('Hapus berita?')">
                                 @csrf @method('DELETE')
                                 <button class="text-red-600 text-xs hover:underline">Hapus</button>
                             </form>
@@ -467,8 +460,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: GALERI ==================== -->
-        @if($tab === 'galleries' && in_array('galleries',$permissions))
+        @if($tab === 'galleries' && in_array('galleries', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-4">Upload Foto Galeri</h2>
@@ -483,12 +475,12 @@
                 </form>
             </div>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                @foreach($galleries as$g)
+                @foreach($galleries as $g)
                     <div class="bg-white rounded-xl overflow-hidden shadow-sm">
-                        <img src="{{ asset('storage/' . \$g->image) }}" class="w-full h-36 object-cover">
+                        <img src="{{ asset('storage/' . $g->image) }}" class="w-full h-36 object-cover">
                         <div class="p-3 flex items-center justify-between">
-                            <span class="text-xs font-medium truncate">{{ \$g->title }}</span>
-                            <form action="{{ route('admin.galleries.destroy', \$g) }}" method="POST" onsubmit="return confirm('Hapus foto?')">
+                            <span class="text-xs font-medium truncate">{{ $g->title }}</span>
+                            <form action="{{ route('admin.galleries.destroy', $g) }}" method="POST" onsubmit="return confirm('Hapus foto?')">
                                 @csrf @method('DELETE')
                                 <button class="text-red-600 text-xs">Hapus</button>
                             </form>
@@ -499,8 +491,7 @@
         </div>
         @endif
 
-        <!-- ==================== TAB: KELOLA STAF / BAWAHAN ==================== -->
-        @if($tab === 'staff' &&$isSuperAdmin)
+        @if($tab === 'staff' && $isSuperAdmin)
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
                 <h2 class="text-xl font-bold mb-1">Tambah Akun Staf / Bawahan Admin</h2>
@@ -516,13 +507,49 @@
                     <div>
                         <label class="block text-sm font-semibold mb-2">Hak Akses Menu:</label>
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                            @foreach(['students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey =>$modLabel)
+                            @foreach(['students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
                                 <label class="flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
-                                    <input type="checkbox" name="permissions[]" value="{{ \$modKey }}" class="rounded text-emerald-600">
-                                    <span>{{ \$modLabel }}</span>
+                                    <input type="checkbox" name="permissions[]" value="{{ $modKey }}" class="rounded text-emerald-600">
+                                    <span>{{ $modLabel }}</span>
                                 </label>
                             @endforeach
                         </div>
                     </div>
 
-                    <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-
+                    <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
+                        <i class="fa-solid fa-user-plus mr-1"></i> Buat Akun Staf
+                    </button>
+                </form>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <h3 class="font-bold text-lg mb-4">Daftar Akun Staf Aktif</h3>
+                <div class="space-y-3">
+                    @forelse($staffUsers as $staf)
+                        <div class="flex flex-col md:flex-row md:items-center justify-between p-4 border rounded-xl gap-3">
+                            <div>
+                                <div class="font-semibold">{{ $staf->name }} <span class="text-xs text-slate-500">({{ $staf->email }})</span></div>
+                                <div class="flex flex-wrap gap-1 mt-1.5">
+                                    @foreach($allStaffPerms[$staf->id] ?? [] as $p)
+                                        <span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-xs">{{ $p }}</span>
+                                    @endforeach
+                                </div>
+                            </div>
+                            <form action="{{ route('admin.staff.destroy', $staf) }}" method="POST" onsubmit="return confirm('Hapus akun staf ini?')">
+                                @csrf @method('DELETE')
+                                <button class="text-red-600 text-xs font-semibold hover:underline">Hapus Akun</button>
+                            </form>
+                        </div>
+                    @empty
+                        <p class="text-sm text-slate-400">Belum ada akun staf tambahan.</p>
+                    @endforelse
+                </div>
+            </div>
+        </div>
+        @endif
+
+    </main>
+</div>
+
+</body>
+</html>

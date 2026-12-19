@@ -35,11 +35,17 @@ class HomeController extends Controller
         ));
     }
 
-    public function showPost($slug)
+        public function showPost($slug)
     {
         $settings = Setting::pluck('value', 'key')->toArray();
         $post = Post::where('slug', $slug)->firstOrFail();
+        $recentPosts = Post::where('is_published', true)
+            ->where('id', '!=', $post->id)
+            ->latest()
+            ->take(5)
+            ->get();
 
-        return view('post-detail', compact('settings', 'post'));
+        return view('post-detail', compact('settings', 'post', 'recentPosts'));
     }
+
 }

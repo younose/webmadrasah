@@ -10,13 +10,13 @@ Route::get('/berita/{slug}', [HomeController::class, 'showPost'])->name('post.sh
 
 // Autentikasi Admin & Staf
 Route::get('/login', [AdminController::class, 'showLogin'])->name('login');
-Route::get('/admin', [AdminController::class, 'showLogin']);
-Route::post('/login', [AdminController::class, 'login'])->name('login.post');
+Route::post('/login', [AdminController::class, 'login'])->middleware('throttle:5,1')->name('login.post');
 Route::post('/logout', [AdminController::class, 'logout'])->name('logout');
 
 // Panel Admin & Staf (Wajib Login)
 Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
-    Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/', [AdminController::class, 'dashboard'])->name('dashboard');
+    Route::get('/dashboard', fn() => redirect()->route('admin.dashboard'));
 
     // Profil & Tema
     Route::post('/settings', [AdminController::class, 'updateSettings'])->name('settings.update');

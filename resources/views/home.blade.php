@@ -143,7 +143,7 @@
     <!-- PORTAL APLIKASI -->
     <section id="portal" class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
         <div class="text-center mb-10">
-            <h2 class="text-2xl md:text-3xl font-bold">Portal Aplikasi Digital</h2>
+            <h2 class="text-2xl md:text-3xl font-bold">Portal Aplikasi Madrasah</h2>
             <p class="text-slate-500 text-sm mt-1">Akses cepat layanan akademik dan administrasi madrasah</p>
         </div>
         <div class="grid md:grid-cols-3 gap-5">
@@ -210,14 +210,18 @@
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
             <h2 class="text-2xl md:text-3xl font-bold text-center mb-10">Galeri Kegiatan</h2>
             <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-                @foreach($galleries as $g)
-                    <div class="rounded-2xl overflow-hidden shadow-sm group relative">
+                                @foreach($galleries as $g)
+                    <div onclick="openLightbox(this.dataset.src, this.dataset.title)"
+                         data-src="{{ asset('storage/' . $g->image) }}"
+                         data-title="{{ $g->title }}"
+                         class="rounded-2xl overflow-hidden shadow-sm group relative cursor-pointer">
                         <img src="{{ asset('storage/' . $g->image) }}" alt="{{ $g->title }}" class="w-full h-44 object-cover group-hover:scale-105 transition">
                         <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-3">
                             <p class="text-white text-xs font-medium">{{ $g->title }}</p>
                         </div>
                     </div>
                 @endforeach
+
             </div>
         </div>
     </section>
@@ -414,6 +418,11 @@
             btn.classList.remove('bg-slate-100', 'text-slate-700');
             btn.classList.add('bg-emerald-700', 'text-white', 'border-emerald-700');
         }
+
+         function openLightbox(src, title) {
+            window.open(src, '_blank');
+        }
+
     </script>
 </body>
 </html>
