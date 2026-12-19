@@ -70,7 +70,7 @@
                 </a>
 
                 <div class="hidden md:flex items-center gap-7 text-sm font-semibold">
-                    <a href="#beranda" class="hover:text-primary-600 transition">Beranda</a>
+                    <a href="#beranda" class="hover:text-primary-600 transition">Home</a>
                     <a href="#portal" class="hover:text-primary-600 transition">Portal Aplikasi</a>
                     <a href="#profil" class="hover:text-primary-600 transition">Profil & Sejarah</a>
                     <a href="#berita" class="hover:text-primary-600 transition">Berita</a>
