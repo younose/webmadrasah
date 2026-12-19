@@ -25,6 +25,7 @@
             @php
                 $menus = [
                     'settings'         => ['label' => 'Profil & Pengaturan', 'icon' => 'fa-gear'],
+                    'ppdb'             => ['label' => 'PPDB (Siswa Baru)', 'icon' => 'fa-user-plus'],
                     'students'         => ['label' => 'Peserta Didik', 'icon' => 'fa-user-graduate'],
                     'teachers'         => ['label' => 'Guru & Tendik', 'icon' => 'fa-chalkboard-user'],
                     'accreditation'    => ['label' => 'Sertifikat Akreditasi', 'icon' => 'fa-award'],
@@ -163,45 +164,182 @@
         </div>
         @endif
 
-        @if($tab === 'students' && in_array('students', $permissions))
+                @if($tab === 'ppdb' && in_array('ppdb', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
-                <h2 class="text-xl font-bold mb-1">Tambah Peserta Didik (Bisa Copy-Paste Massal)</h2>
-                <p class="text-sm text-slate-500 mb-4">Masukkan nama kelas, lalu tempel (paste) daftar nama siswa dari Excel/Word - 1 baris untuk 1 siswa.</p>
-                <form action="{{ route('admin.students.store') }}" method="POST" class="space-y-4">
+                <h2 class="text-xl font-bold mb-1">Pengaturan Jadwal Pendaftaran (PPDB)</h2>
+                <p class="text-sm text-slate-500 mb-4">Formulir publik di <a href="{{ route('ppdb.show') }}" target="_blank" class="text-emerald-700 underline font-semibold">/ppdb</a> akan otomatis buka & tutup sesuai jadwal ini.</p>
+                <form action="{{ route('admin.ppdb.settings') }}" method="POST" class="grid md:grid-cols-2 gap-4">
                     @csrf
                     <div>
-                        <label class="block text-sm font-medium mb-1">Nama Kelas (cth: X.1, XI IPA 1, XII.2)</label>
-                        <input type="text" name="class_name" required placeholder="Contoh: X.1" class="w-full md:w-1/2 border rounded-lg px-3 py-2">
+                        <label class="block text-sm font-medium mb-1">Tanggal & Jam Buka</label>
+                        <input type="datetime-local" name="ppdb_start" required value="{{ $settings['ppdb_start'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
                     <div>
-                        <label class="block text-sm font-medium mb-1">Daftar Nama Siswa (1 baris = 1 nama)</label>
-                        <textarea name="names_bulk" rows="6" required placeholder="Ahmad Fauzi" class="w-full border rounded-lg px-3 py-2"></textarea>
+                        <label class="block text-sm font-medium mb-1">Tanggal & Jam Tutup</label>
+                        <input type="datetime-local" name="ppdb_end" required value="{{ $settings['ppdb_end'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
                     </div>
-                    <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
-                        <i class="fa-solid fa-plus mr-1"></i> Simpan Daftar Siswa
-                    </button>
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium mb-1">Pengumuman / Info Singkat PPDB (Opsional)</label>
+                        <input type="text" name="ppdb_info" value="{{ $settings['ppdb_info'] ?? '' }}" placeholder="cth: Tahun Ajaran 2026/2027 - Gratis Biaya Pendaftaran" class="w-full border rounded-lg px-3 py-2">
+                    </div>
+                    <div class="md:col-span-2">
+                        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
+                            <i class="fa-solid fa-save mr-1"></i> Simpan Jadwal PPDB
+                        </button>
+                    </div>
                 </form>
             </div>
 
             <div class="bg-white rounded-2xl shadow-sm p-6">
-                <h3 class="font-bold text-lg mb-4">Daftar Siswa Tersimpan ({{ count($students) }} Siswa)</h3>
+                <h2 class="text-xl font-bold mb-1">Input Pendaftar oleh Panitia</h2>
+                <p class="text-sm text-slate-500 mb-4">Gunakan form ini jika siswa mendaftar langsung di sekolah dan diisikan oleh panitia (tetap bisa diisi kapan saja).</p>
+                <form action="{{ route('admin.ppdb.store') }}" method="POST" enctype="multipart/form-data" class="grid md:grid-cols-3 gap-4">
+                    @csrf
+                    <input type="text" name="name" required placeholder="Nama Lengkap *" class="border rounded-lg px-3 py-2">
+                    <input type="text" name="nisn" placeholder="NISN (Opsional)" class="border rounded-lg px-3 py-2">
+                    <input type="text" name="nik" placeholder="NIK (Opsional)" class="border rounded-lg px-3 py-2">
+                    <select name="gender" required class="border rounded-lg px-3 py-2">
+                        <option value="L">Laki-laki (L)</option>
+                        <option value="P">Perempuan (P)</option>
+                    </select>
+                    <input type="text" name="birth_place" required placeholder="Tempat Lahir *" class="border rounded-lg px-3 py-2">
+                    <input type="date" name="birth_date" required class="border rounded-lg px-3 py-2">
+                    <input type="text" name="origin_school" required placeholder="Asal Sekolah (MTs/SMP) *" class="border rounded-lg px-3 py-2">
+                    <input type="text" name="parent_name" required placeholder="Nama Orang Tua/Wali *" class="border rounded-lg px-3 py-2">
+                    <input type="text" name="phone" required placeholder="No. HP / WA *" class="border rounded-lg px-3 py-2">
+                    <input type="text" name="address" required placeholder="Alamat Lengkap *" class="md:col-span-2 border rounded-lg px-3 py-2">
+                    <input type="file" name="kk_file" accept=".jpg,.jpeg,.png,.pdf" class="border rounded-lg px-3 py-1.5 text-xs" title="Upload KK (Opsional)">
+                    <div class="md:col-span-3">
+                        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
+                            <i class="fa-solid fa-user-plus mr-1"></i> Simpan Pendaftar
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h3 class="font-bold text-lg">Data Pendaftar Masuk ({{ count($ppdbList) }})</h3>
+                    <a href="{{ route('admin.ppdb.export') }}" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2 rounded-lg">
+                        <i class="fa-solid fa-file-excel mr-1"></i> Export Excel (CSV)
+                    </a>
+                </div>
                 <div class="overflow-x-auto">
-                    <table class="w-full text-sm text-left border-collapse">
+                    <table class="w-full text-xs text-left">
                         <thead>
                             <tr class="bg-slate-100 text-slate-600">
-                                <th class="p-3 rounded-l-lg">No</th>
-                                <th class="p-3">Kelas</th>
+                                <th class="p-2.5">No Daftar</th>
+                                <th class="p-2.5">Nama</th>
+                                <th class="p-2.5">L/P</th>
+                                <th class="p-2.5">Asal Sekolah</th>
+                                <th class="p-2.5">Ortu & No WA</th>
+                                <th class="p-2.5">Berkas KK</th>
+                                <th class="p-2.5 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            @forelse($ppdbList as $p)
+                                <tr>
+                                    <td class="p-2.5 font-mono text-emerald-700">{{ $p['reg_no'] ?? '-' }}</td>
+                                    <td class="p-2.5">
+                                        <div class="font-semibold text-sm">{{ $p['name'] }}</div>
+                                        <div class="text-slate-500">NISN: {{ $p['nisn'] ?: '-' }} | NIK: {{ $p['nik'] ?: '-' }}</div>
+                                    </td>
+                                    <td class="p-2.5">{{ $p['gender'] }}</td>
+                                    <td class="p-2.5">{{ $p['origin_school'] }}</td>
+                                    <td class="p-2.5">
+                                        <div>{{ $p['parent_name'] }}</div>
+                                        <div class="text-emerald-700 font-medium">{{ $p['phone'] }}</div>
+                                    </td>
+                                    <td class="p-2.5">
+                                        @if(!empty($p['kk_file']))
+                                            <a href="{{ asset('storage/' . $p['kk_file']) }}" target="_blank" class="px-2 py-1 bg-emerald-100 text-emerald-800 rounded font-semibold hover:underline">Lihat KK</a>
+                                        @else
+                                            <span class="text-slate-400">Belum Upload</span>
+                                        @endif
+                                    </td>
+                                    <td class="p-2.5 text-right">
+                                        <form action="{{ route('admin.ppdb.destroy', $p['id']) }}" method="POST" onsubmit="return confirm('Hapus data pendaftar ini?')">
+                                            @csrf @method('DELETE')
+                                            <button class="text-red-600 hover:underline">Hapus</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada pendaftar masuk.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        @endif
+
+        @if($tab === 'students' && in_array('students', $permissions))
+        <div class="space-y-6">
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="bg-white rounded-2xl shadow-sm p-6 border-2 border-emerald-100">
+                    <h2 class="text-lg font-bold mb-1"><i class="fa-solid fa-file-excel text-emerald-700 mr-1"></i> Import Excel (Template SILAKAN)</h2>
+                    <p class="text-xs text-slate-500 mb-4">Upload langsung file <strong>Template_Data_Siswa.xlsx</strong> atau CSV. Kolom <code>Jenjang</code> + <code>Paralel</code> otomatis digabung jadi <code>Kelas</code> (cth: 10-1).</p>
+                    <form action="{{ route('admin.students.import') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+                        @csrf
+                        <input type="file" name="excel_file" required accept=".xlsx,.csv" class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl text-sm">
+                            <i class="fa-solid fa-upload mr-1"></i> Upload & Import Siswa
+                        </button>
+                    </form>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm p-6">
+                    <h2 class="text-lg font-bold mb-1">Tambah Manual / Copy-Paste Massal</h2>
+                    <p class="text-xs text-slate-500 mb-4">Masukkan nama kelas, lalu tempel daftar nama siswa (1 baris = 1 siswa).</p>
+                    <form action="{{ route('admin.students.store') }}" method="POST" class="space-y-3">
+                        @csrf
+                        <input type="text" name="class_name" required placeholder="Nama Kelas (cth: 10-1)" class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <textarea name="names_bulk" rows="3" required placeholder="Ahmad Fauzi" class="w-full border rounded-lg px-3 py-2 text-sm"></textarea>
+                        <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-5 py-2 rounded-xl text-sm">
+                            <i class="fa-solid fa-plus mr-1"></i> Simpan Manual
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h3 class="font-bold text-lg">Daftar Siswa Tersimpan ({{ count($students) }} Siswa)</h3>
+                    <div class="flex items-center gap-2">
+                        <input type="text" id="searchStudent" onkeyup="filterStudents()" placeholder="Cari Nama / NIS / Kelas..." class="border rounded-lg px-3 py-1.5 text-xs">
+                        @if(count($students) > 0)
+                            <form action="{{ route('admin.students.destroyAll') }}" method="POST" onsubmit="return confirm('Yakin ingin menghapus SEMUA data siswa?')">
+                                @csrf @method('DELETE')
+                                <button class="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">Hapus Semua</button>
+                            </form>
+                        @endif
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table id="studentTable" class="w-full text-sm text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600">
+                                <th class="p-3">No</th>
+                                <th class="p-3">NIS</th>
                                 <th class="p-3">Nama Siswa</th>
-                                <th class="p-3 rounded-r-lg text-right">Aksi</th>
+                                <th class="p-3">L/P</th>
+                                <th class="p-3">Kelas</th>
+                                <th class="p-3">Status</th>
+                                <th class="p-3 text-right">Aksi</th>
                             </tr>
                         </thead>
                         <tbody class="divide-y">
                             @forelse($students as $i => $s)
-                                <tr>
+                                <tr class="student-row">
                                     <td class="p-3">{{ $i + 1 }}</td>
+                                    <td class="p-3 text-slate-500">{{ $s['nis'] ?? '-' }}</td>
+                                    <td class="p-3 font-medium">{{ $s['name'] ?? '-' }}</td>
+                                    <td class="p-3">{{ $s['gender'] ?? '-' }}</td>
                                     <td class="p-3 font-semibold text-emerald-700">{{ $s['class_name'] ?? '-' }}</td>
-                                    <td class="p-3">{{ $s['name'] ?? '-' }}</td>
+                                    <td class="p-3"><span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded text-xs">{{ $s['status'] ?? 'Aktif' }}</span></td>
                                     <td class="p-3 text-right">
                                         <form action="{{ route('admin.students.destroy', $s['id']) }}" method="POST" onsubmit="return confirm('Hapus siswa ini?')">
                                             @csrf @method('DELETE')
@@ -210,14 +348,23 @@
                                     </td>
                                 </tr>
                             @empty
-                                <tr><td colspan="4" class="p-4 text-center text-slate-400">Belum ada data siswa.</td></tr>
+                                <tr><td colspan="7" class="p-4 text-center text-slate-400">Belum ada data siswa.</td></tr>
                             @endforelse
                         </tbody>
                     </table>
                 </div>
             </div>
         </div>
+        <script>
+            function filterStudents() {
+                const q = document.getElementById('searchStudent').value.toLowerCase();
+                document.querySelectorAll('.student-row').forEach(row => {
+                    row.style.display = row.innerText.toLowerCase().includes(q) ? '' : 'none';
+                });
+            }
+        </script>
         @endif
+
 
         @if($tab === 'teachers' && in_array('teachers', $permissions))
         <div class="space-y-6">
@@ -507,7 +654,7 @@
                     <div>
                         <label class="block text-sm font-semibold mb-2">Hak Akses Menu:</label>
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                            @foreach(['students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
+                            @foreach(['ppdb' => 'PPDB (Siswa Baru)', 'students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
                                 <label class="flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
                                     <input type="checkbox" name="permissions[]" value="{{ $modKey }}" class="rounded text-emerald-600">
                                     <span>{{ $modLabel }}</span>

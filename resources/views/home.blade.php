@@ -31,6 +31,8 @@
                 <a href="#berita" class="hover:text-emerald-700">Berita</a>
                 <a href="#galeri" class="hover:text-emerald-700">Galeri</a>
                 <a href="#kontak" class="hover:text-emerald-700">Kontak</a>
+                <a href="{{ route('ppdb.show') }}" class="text-emerald-700 font-bold hover:underline">PPDB Online</a>
+
                 <a href="{{ route('login') }}" class="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-xl text-xs font-semibold">
                     <i class="fa-solid fa-lock mr-1"></i> Admin
                 </a>
@@ -72,6 +74,10 @@
                 {{ $settings['tagline'] ?? 'Madrasahku Hebat, Pesantrenku Keren' }}
             </p>
             <div class="flex flex-wrap gap-3">
+                <a href="{{ route('ppdb.show') }}" class="bg-amber-400 hover:bg-amber-300 text-emerald-950 font-extrabold px-6 py-3 rounded-xl shadow transition">
+                <i class="fa-solid fa-user-plus mr-1"></i> Daftar Siswa Baru (PPDB)
+                </a>
+
                 <a href="#portal" class="bg-white text-emerald-900 font-bold px-6 py-3 rounded-xl shadow hover:bg-emerald-50 transition">
                     Akses Portal Digital
                 </a>
