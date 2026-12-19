@@ -16,19 +16,30 @@ class HomeController extends Controller
         $posts = Post::where('is_published', true)->latest()->take(6)->get();
         $galleries = Gallery::latest()->get();
 
-        return view('home', compact('settings', 'apps', 'posts', 'galleries'));
+        // Data Fase 2 (diambil dari settings JSON)
+        $students = json_decode($settings['data_students'] ?? '[]', true) ?: [];
+        $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
+        $extracurriculars = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
+
+        // Kelompokkan siswa berdasarkan kelas & urutkan nama kelasnya
+        $studentsByClass = [];
+        foreach ($students as $s) {
+            $kelas = $s['class_name'] ?? 'Lainnya';
+            $studentsByClass[$kelas][] = $s;
+        }
+        ksort($studentsByClass);
+
+        return view('home', compact(
+            'settings', 'apps', 'posts', 'galleries',
+            'students', 'studentsByClass', 'teachers', 'extracurriculars'
+        ));
     }
 
     public function showPost($slug)
     {
         $settings = Setting::pluck('value', 'key')->toArray();
-        $post = Post::where('slug', $slug)->where('is_published', true)->firstOrFail();
-        $recentPosts = Post::where('is_published', true)
-            ->where('id', '!=', $post->id)
-            ->latest()
-            ->take(4)
-            ->get();
+        $post = Post::where('slug', $slug)->firstOrFail();
 
-        return view('post-detail', compact('settings', 'post', 'recentPosts'));
+        return view('post-detail', compact('settings', 'post'));
     }
 }
