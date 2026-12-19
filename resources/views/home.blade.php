@@ -32,6 +32,12 @@
                 <a href="#galeri" class="hover:text-emerald-700">Galeri</a>
                 <a href="#kontak" class="hover:text-emerald-700">Kontak</a>
                 <a href="{{ route('ppdb.show') }}" class="text-emerald-700 font-bold hover:underline">PPDB Online</a>
+            @if(!empty($settings['graduation_open_at']))
+                <a href="{{ route('graduation.show') }}" class="text-amber-600 font-bold hover:underline">Kelulusan</a>
+            @endif
+
+                <a href="{{ route('graduation.show') }}" class="text-amber-700 font-bold hover:underline">Kelulusan</a>
+
 
                 <a href="{{ route('login') }}" class="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-xl text-xs font-semibold">
                     <i class="fa-solid fa-lock mr-1"></i> Admin
