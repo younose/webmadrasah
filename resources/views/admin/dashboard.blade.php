@@ -26,6 +26,7 @@
                 $menus = [
                     'settings'         => ['label' => 'Profil & Pengaturan', 'icon' => 'fa-gear'],
                     'ppdb'             => ['label' => 'PPDB (Siswa Baru)', 'icon' => 'fa-user-plus'],
+                    'graduation'       => ['label' => 'Kelulusan & SKL', 'icon' => 'fa-graduation-cap'],
                     'students'         => ['label' => 'Peserta Didik', 'icon' => 'fa-user-graduate'],
                     'teachers'         => ['label' => 'Guru & Tendik', 'icon' => 'fa-chalkboard-user'],
                     'accreditation'    => ['label' => 'Sertifikat Akreditasi', 'icon' => 'fa-award'],
@@ -161,6 +162,144 @@
                     <i class="fa-solid fa-save mr-1"></i> Simpan Pengaturan
                 </button>
             </form>
+        </div>
+        @endif
+                        @if($tab === 'graduation' && in_array('graduation', $permissions))
+        <div class="space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <h2 class="text-xl font-bold mb-1">Pengaturan Jadwal Pengumuman Kelulusan</h2>
+                <p class="text-sm text-slate-500 mb-4">Halaman publik <a href="{{ route('graduation.show') }}" target="_blank" class="text-emerald-700 underline font-semibold">/kelulusan</a> akan menampilkan hitung mundur (countdown) sebelum waktu buka tiba.</p>
+                <form action="{{ route('admin.graduation.settings') }}" method="POST" class="grid md:grid-cols-2 gap-4">
+                    @csrf
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Tanggal & Jam Pengumuman Dibuka</label>
+                        <input type="datetime-local" name="graduation_open_at" required value="{{ $settings['graduation_open_at'] ?? '' }}" class="w-full border rounded-lg px-3 py-2">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Tahun Pelajaran</label>
+                        <input type="text" name="graduation_year" value="{{ $settings['graduation_year'] ?? '2025/2026' }}" placeholder="cth: 2025/2026" class="w-full border rounded-lg px-3 py-2">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-sm font-medium mb-1">Pesan / Ucapan Kepala Madrasah (Tampil saat Lulus)</label>
+                        <input type="text" name="graduation_message" value="{{ $settings['graduation_message'] ?? '' }}" placeholder="cth: Selamat menempuh jenjang berikutnya, jaga nama baik madrasah." class="w-full border rounded-lg px-3 py-2">
+                    </div>
+                    <div class="md:col-span-2">
+                        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl">
+                            <i class="fa-solid fa-save mr-1"></i> Simpan Jadwal Kelulusan
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="grid md:grid-cols-2 gap-6">
+                <div class="bg-white rounded-2xl shadow-sm p-6 border-2 border-emerald-100">
+                    <h2 class="text-lg font-bold mb-1"><i class="fa-solid fa-file-excel text-emerald-700 mr-1"></i> Import Excel Kelas XII</h2>
+                    <p class="text-xs text-slate-500 mb-3">Baris pertama Excel wajib punya kolom: <code>NISN</code>, <code>Nama</code>, <code>Kelas</code>, <code>Status</code> (LULUS / DITUNDA).</p>
+                    <form action="{{ route('admin.graduation.import') }}" method="POST" enctype="multipart/form-data" class="space-y-3">
+                        @csrf
+                        <input type="file" name="excel_file" required accept=".xlsx,.csv" class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-5 py-2 rounded-xl text-sm">
+                            <i class="fa-solid fa-upload mr-1"></i> Import Data Kelulusan
+                        </button>
+                    </form>
+                </div>
+
+                <div class="bg-white rounded-2xl shadow-sm p-6 border-2 border-amber-100">
+                    <h2 class="text-lg font-bold mb-1"><i class="fa-solid fa-file-pdf text-amber-600 mr-1"></i> Upload Massal SKL (Auto-Match NISN)</h2>
+                    <p class="text-xs text-slate-500 mb-3">Pilih banyak file PDF sekaligus. Beri nama tiap file sesuai NISN (cth: <code>0081234567.pdf</code>), sistem otomatis memasangkan ke siswa.</p>
+                    <form action="{{ route('admin.graduation.sklBulk') }}" method="POST" enctype="multipart/form-data" class="space-y-3">
+                        @csrf
+                        <input type="file" name="skl_files[]" multiple required accept=".pdf" class="w-full border rounded-lg px-3 py-2 text-sm">
+                        <button type="submit" class="bg-amber-600 hover:bg-amber-700 text-white font-semibold px-5 py-2 rounded-xl text-sm">
+                            <i class="fa-solid fa-cloud-arrow-up mr-1"></i> Upload & Cocokkan SKL
+                        </button>
+                    </form>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <h2 class="text-lg font-bold mb-3">Tambah Manual 1 Siswa Kelas XII</h2>
+                <form action="{{ route('admin.graduation.store') }}" method="POST" enctype="multipart/form-data" class="grid md:grid-cols-5 gap-3">
+                    @csrf
+                    <input type="text" name="nisn" required placeholder="NISN *" class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="text" name="name" required placeholder="Nama Lengkap *" class="border rounded-lg px-3 py-2 text-sm">
+                    <input type="text" name="class_name" required placeholder="Kelas (cth: 12-1) *" class="border rounded-lg px-3 py-2 text-sm">
+                    <select name="status" class="border rounded-lg px-3 py-2 text-sm">
+                        <option value="LULUS">LULUS</option>
+                        <option value="DITUNDA">DITUNDA</option>
+                    </select>
+                    <input type="file" name="skl_file" accept=".pdf" class="border rounded-lg px-2 py-1.5 text-xs" title="File SKL PDF (Opsional)">
+                    <div class="md:col-span-5">
+                        <button type="submit" class="bg-slate-800 hover:bg-slate-900 text-white font-semibold px-5 py-2 rounded-xl text-sm">
+                            <i class="fa-solid fa-plus mr-1"></i> Tambah Siswa
+                        </button>
+                    </div>
+                </form>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                    <h3 class="font-bold text-lg">Daftar Kelulusan Kelas XII ({{ count($graduations) }} Siswa)</h3>
+                    @if(count($graduations) > 0)
+                        <form action="{{ route('admin.graduation.destroyAll') }}" method="POST" onsubmit="return confirm('Hapus SEMUA data kelulusan dan file SKL?')">
+                            @csrf @method('DELETE')
+                            <button class="bg-red-600 hover:bg-red-700 text-white text-xs font-semibold px-3 py-1.5 rounded-lg">Hapus Semua</button>
+                        </form>
+                    @endif
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600">
+                                <th class="p-2.5">NISN</th>
+                                <th class="p-2.5">Nama Siswa</th>
+                                <th class="p-2.5">Kelas</th>
+                                <th class="p-2.5">Status</th>
+                                <th class="p-2.5">File SKL (PDF)</th>
+                                <th class="p-2.5 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            @forelse($graduations as $g)
+                                <tr>
+                                    <td class="p-2.5 font-mono font-semibold">{{ $g['nisn'] }}</td>
+                                    <td class="p-2.5 font-medium text-sm">{{ $g['name'] }}</td>
+                                    <td class="p-2.5">{{ $g['class_name'] }}</td>
+                                    <td class="p-2.5">
+                                        @if(($g['status'] ?? '') === 'LULUS')
+                                            <span class="px-2 py-0.5 bg-emerald-100 text-emerald-800 rounded font-bold">LULUS</span>
+                                        @else
+                                            <span class="px-2 py-0.5 bg-amber-100 text-amber-800 rounded font-bold">DITUNDA</span>
+                                        @endif
+                                    </td>
+                                    <td class="p-2.5">
+                                        <div class="flex items-center gap-2">
+                                            @if(!empty($g['skl_file']))
+                                                <a href="{{ asset('storage/' . $g['skl_file']) }}" target="_blank" class="px-2 py-1 bg-emerald-100 text-emerald-800 rounded font-semibold hover:underline">Lihat PDF</a>
+                                            @else
+                                                <span class="text-slate-400">Belum ada</span>
+                                            @endif
+                                            <form action="{{ route('admin.graduation.skl', $g['id']) }}" method="POST" enctype="multipart/form-data" class="inline-flex items-center gap-1">
+                                                @csrf
+                                                <input type="file" name="skl_file" required accept=".pdf" class="text-[11px] w-36">
+                                                <button class="bg-slate-700 hover:bg-slate-900 text-white px-2 py-1 rounded text-[11px]">Upload</button>
+                                            </form>
+                                        </div>
+                                    </td>
+                                    <td class="p-2.5 text-right">
+                                        <form action="{{ route('admin.graduation.destroy', $g['id']) }}" method="POST" onsubmit="return confirm('Hapus data ini?')">
+                                            @csrf @method('DELETE')
+                                            <button class="text-red-600 hover:underline">Hapus</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="6" class="p-4 text-center text-slate-400">Belum ada data kelulusan kelas XII.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         </div>
         @endif
 
@@ -654,7 +793,7 @@
                     <div>
                         <label class="block text-sm font-semibold mb-2">Hak Akses Menu:</label>
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                            @foreach(['ppdb' => 'PPDB (Siswa Baru)', 'students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
+                            @foreach(['ppdb' => 'PPDB (Siswa Baru)', 'graduation' => 'Kelulusan & SKL', 'students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
                                 <label class="flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
                                     <input type="checkbox" name="permissions[]" value="{{ $modKey }}" class="rounded text-emerald-600">
                                     <span>{{ $modLabel }}</span>

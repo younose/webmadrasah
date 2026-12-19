@@ -12,6 +12,11 @@ Route::get('/berita/{slug}', [HomeController::class, 'showPost'])->name('post.sh
 Route::get('/ppdb', [HomeController::class, 'showPpdb'])->name('ppdb.show');
 Route::post('/ppdb', [HomeController::class, 'storePpdb'])->name('ppdb.store');
 
+// Pengumuman Kelulusan & Download SKL (Kelas XII)
+Route::get('/kelulusan', [HomeController::class, 'showGraduation'])->name('graduation.show');
+Route::post('/kelulusan/cek', [HomeController::class, 'checkGraduation'])->name('graduation.check');
+Route::get('/kelulusan/skl/{nisn}', [HomeController::class, 'downloadSkl'])->name('graduation.skl');
+
 // Autentikasi Admin & Staf
 Route::get('/login', [AdminController::class, 'showLogin'])->name('login');
 Route::post('/login', [AdminController::class, 'login'])->middleware('throttle:5,1')->name('login.post');
@@ -49,6 +54,15 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     Route::post('/ppdb/store', [AdminController::class, 'storePpdbAdmin'])->name('ppdb.store');
     Route::get('/ppdb/export', [AdminController::class, 'exportPpdb'])->name('ppdb.export');
     Route::delete('/ppdb/{id}', [AdminController::class, 'destroyPpdb'])->name('ppdb.destroy');
+
+    // Pengumuman Kelulusan & SKL Kelas XII
+    Route::post('/graduation/settings', [AdminController::class, 'updateGraduationSettings'])->name('graduation.settings');
+    Route::post('/graduation/store', [AdminController::class, 'storeGraduation'])->name('graduation.store');
+    Route::post('/graduation/import', [AdminController::class, 'importGraduations'])->name('graduation.import');
+    Route::post('/graduation/skl-bulk', [AdminController::class, 'uploadSklBulk'])->name('graduation.sklBulk');
+    Route::post('/graduation/{id}/skl', [AdminController::class, 'uploadSkl'])->name('graduation.skl');
+    Route::delete('/graduation-all', [AdminController::class, 'destroyAllGraduations'])->name('graduation.destroyAll');
+    Route::delete('/graduation/{id}', [AdminController::class, 'destroyGraduation'])->name('graduation.destroy');
 
     // Guru & Tendik
     Route::post('/teachers', [AdminController::class, 'storeTeacher'])->name('teachers.store');

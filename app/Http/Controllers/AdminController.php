@@ -24,7 +24,7 @@ class AdminController extends Controller
     {
         $userId = $userId ?? Auth::id();
         if ($userId === 1) {
-            return ['settings', 'ppdb', 'students', 'teachers', 'accreditation', 'extracurriculars', 'apps', 'posts', 'galleries', 'staff'];
+            return ['settings', 'ppdb', 'graduation', 'students', 'teachers', 'accreditation', 'extracurriculars', 'apps', 'posts', 'galleries', 'staff'];
         }
         $allPerms = json_decode(Setting::getVal('staff_permissions', '{}'), true) ?: [];
         return $allPerms[$userId] ?? [];
@@ -91,14 +91,17 @@ class AdminController extends Controller
         $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
         $extracurriculars = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
         $ppdbList = json_decode($settings['data_ppdb'] ?? '[]', true) ?: [];
+        $graduations = json_decode($settings['data_graduations'] ?? '[]', true) ?: [];
+
 
         $staffUsers = $isSuperAdmin ? User::where('id', '!=', 1)->get() : collect();
         $allStaffPerms = json_decode($settings['staff_permissions'] ?? '{}', true) ?: [];
 
         return view('admin.dashboard', compact(
             'tab', 'permissions', 'isSuperAdmin', 'settings', 'apps', 'posts', 'galleries',
-            'students', 'teachers', 'extracurriculars', 'ppdbList', 'staffUsers', 'allStaffPerms'
+            'students', 'teachers', 'extracurriculars', 'ppdbList', 'graduations', 'staffUsers', 'allStaffPerms'
         ));
+
     }
 
     public function updateSettings(Request $request)
@@ -689,4 +692,209 @@ class AdminController extends Controller
         $user->delete();
         return redirect()->route('admin.dashboard', ['tab' => 'staff'])->with('success', 'Akun staf dihapus.');
     }
+
+    // ==================== PENGUMUMAN KELULUSAN & SKL KELAS XII ====================
+    public function updateGraduationSettings(Request $request)
+    {
+        $this->authorizeModule('graduation');
+        $request->validate([
+            'graduation_open_at' => 'required|date',
+            'graduation_year'    => 'nullable|string|max:30',
+            'graduation_message' => 'nullable|string|max:1000',
+        ]);
+
+        Setting::setVal('graduation_open_at', $request->graduation_open_at);
+        Setting::setVal('graduation_year', trim($request->graduation_year ?? date('Y') . '/' . (date('Y') + 1)));
+        Setting::setVal('graduation_message', trim($request->graduation_message ?? ''));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])
+            ->with('success', 'Pengaturan jadwal pengumuman kelulusan disimpan!');
+    }
+
+    public function storeGraduation(Request $request)
+    {
+        $this->authorizeModule('graduation');
+        $data = $request->validate([
+            'nisn'       => 'required|string|max:30',
+            'name'       => 'required|string|max:150',
+            'class_name' => 'required|string|max:50',
+            'status'     => 'required|in:LULUS,DITUNDA',
+            'skl_file'   => 'nullable|mimes:pdf|max:5120',
+        ]);
+
+        $sklPath = null;
+        if ($request->hasFile('skl_file')) {
+            $sklPath = $request->file('skl_file')->store('skl', 'public');
+        }
+
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        $list[] = [
+            'id'         => uniqid('grad_'),
+            'nisn'       => trim($data['nisn']),
+            'name'       => trim($data['name']),
+            'class_name' => trim($data['class_name']),
+            'status'     => $data['status'],
+            'skl_file'   => $sklPath,
+        ];
+
+        Setting::setVal('data_graduations', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])
+            ->with('success', 'Data kelulusan ' . $data['name'] . ' berhasil ditambahkan!');
+    }
+
+    public function importGraduations(Request $request)
+    {
+        $this->authorizeModule('graduation');
+        $request->validate([
+            'excel_file' => 'required|file|mimes:xlsx,csv,txt|max:5120',
+        ]);
+
+        $file = $request->file('excel_file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        $rows = [];
+
+        if ($ext === 'xlsx') {
+            $rows = $this->parseXlsxRows($file->getRealPath());
+        } else {
+            if (($handle = fopen($file->getRealPath(), 'r')) !== false) {
+                while (($data = fgetcsv($handle, 2000, ',')) !== false) {
+                    $rows[] = array_map('trim', $data);
+                }
+                fclose($handle);
+            }
+        }
+
+        if (count($rows) < 2) {
+            return back()->withErrors(['File kosong atau tidak sesuai format.']);
+        }
+
+        $headers = array_map(fn($h) => strtolower(trim($h)), $rows[0]);
+        $idxNisn   = array_search('nisn', $headers);
+        $idxNama   = array_search('nama', $headers);
+        $idxKelas  = array_search('kelas', $headers);
+        $idxStatus = array_search('status', $headers);
+
+        if ($idxNisn === false || $idxNama === false) {
+            return back()->withErrors(['File wajib memiliki kolom "NISN" dan "Nama" di baris pertama.']);
+        }
+
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        $added = 0;
+
+        for ($i = 1; $i < count($rows); $i++) {
+            $r = $rows[$i];
+            $nisn = trim($r[$idxNisn] ?? '');
+            $nama = trim($r[$idxNama] ?? '');
+            if ($nisn === '' || $nama === '') continue;
+
+            $rawStatus = strtoupper(trim($idxStatus !== false ? ($r[$idxStatus] ?? 'LULUS') : 'LULUS'));
+            $status = str_contains($rawStatus, 'TUNDA') || str_contains($rawStatus, 'TIDAK') ? 'DITUNDA' : 'LULUS';
+
+            $list[] = [
+                'id'         => uniqid('grad_'),
+                'nisn'       => $nisn,
+                'name'       => $nama,
+                'class_name' => $idxKelas !== false ? trim($r[$idxKelas] ?? 'XII') : 'XII',
+                'status'     => $status,
+                'skl_file'   => null,
+            ];
+            $added++;
+        }
+
+        Setting::setVal('data_graduations', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])
+            ->with('success', "Berhasil mengimpor $added data kelulusan kelas XII!");
+    }
+
+    public function uploadSkl(Request $request, string $id)
+    {
+        $this->authorizeModule('graduation');
+        $request->validate([
+            'skl_file' => 'required|mimes:pdf|max:5120',
+        ]);
+
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        foreach ($list as &$item) {
+            if (($item['id'] ?? '') === $id) {
+                if (!empty($item['skl_file'])) {
+                    Storage::disk('public')->delete($item['skl_file']);
+                }
+                $item['skl_file'] = $request->file('skl_file')->store('skl', 'public');
+                break;
+            }
+        }
+        unset($item);
+
+        Setting::setVal('data_graduations', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])
+            ->with('success', 'File SKL berhasil diunggah!');
+    }
+
+    public function uploadSklBulk(Request $request)
+    {
+        $this->authorizeModule('graduation');
+        $request->validate([
+            'skl_files'   => 'required|array|min:1',
+            'skl_files.*' => 'mimes:pdf|max:5120',
+        ]);
+
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        $matched = 0;
+
+        foreach ($request->file('skl_files') as $file) {
+            $baseName = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
+            $nisnFromFile = trim($baseName);
+
+            foreach ($list as &$item) {
+                if (trim($item['nisn'] ?? '') === $nisnFromFile) {
+                    if (!empty($item['skl_file'])) {
+                        Storage::disk('public')->delete($item['skl_file']);
+                    }
+                    $item['skl_file'] = $file->store('skl', 'public');
+                    $matched++;
+                    break;
+                }
+            }
+            unset($item);
+        }
+
+        Setting::setVal('data_graduations', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])
+            ->with('success', "Upload massal selesai! $matched file SKL otomatis cocok dengan NISN siswa.");
+    }
+
+    public function destroyGraduation(string $id)
+    {
+        $this->authorizeModule('graduation');
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        foreach ($list as $item) {
+            if (($item['id'] ?? '') === $id && !empty($item['skl_file'])) {
+                Storage::disk('public')->delete($item['skl_file']);
+            }
+        }
+        $list = array_values(array_filter($list, fn($g) => ($g['id'] ?? '') !== $id));
+        Setting::setVal('data_graduations', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])->with('success', 'Data kelulusan dihapus.');
+    }
+
+    public function destroyAllGraduations()
+    {
+        $this->authorizeModule('graduation');
+        $list = json_decode(Setting::getVal('data_graduations', '[]'), true) ?: [];
+        foreach ($list as $item) {
+            if (!empty($item['skl_file'])) {
+                Storage::disk('public')->delete($item['skl_file']);
+            }
+        }
+        Setting::setVal('data_graduations', '[]');
+
+        return redirect()->route('admin.dashboard', ['tab' => 'graduation'])->with('success', 'Semua data kelulusan & file SKL dikosongkan.');
+    }
+
+
 }

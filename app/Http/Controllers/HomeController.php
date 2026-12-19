@@ -115,4 +115,85 @@ class HomeController extends Controller
         return redirect()->route('ppdb.show')
             ->with('success', 'Alhamdulillah! Pendaftaran atas nama ' . $data['name'] . ' berhasil tersimpan.');
     }
+
+
+        // ==================== PENGUMUMAN KELULUSAN & SKL ====================
+    private function isGraduationOpen(array $settings): bool
+    {
+        $openAt = $settings['graduation_open_at'] ?? null;
+        if (!$openAt) {
+            return false;
+        }
+        return now()->greaterThanOrEqualTo(\Carbon\Carbon::parse($openAt));
+    }
+
+    public function showGraduation()
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $isOpen = $this->isGraduationOpen($settings);
+        $openAt = $settings['graduation_open_at'] ?? null;
+        $result = session('graduation_result');
+
+        return view('kelulusan', compact('settings', 'isOpen', 'openAt', 'result'));
+    }
+
+    public function checkGraduation(Request $request)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        if (!$this->isGraduationOpen($settings)) {
+            return back()->withErrors(['Pengumuman kelulusan belum dibuka.']);
+        }
+
+        $request->validate([
+            'nisn' => 'required|string|max:30',
+        ]);
+
+        $nisn = trim($request->nisn);
+        $list = json_decode($settings['data_graduations'] ?? '[]', true) ?: [];
+        $found = null;
+
+        foreach ($list as $item) {
+            if (trim($item['nisn'] ?? '') === $nisn) {
+                $found = $item;
+                break;
+            }
+        }
+
+        if (!$found) {
+            return back()->withErrors(["NISN ($nisn) tidak ditemukan dalam data kelulusan kelas XII."])->withInput();
+        }
+
+        return redirect()->route('graduation.show')->with('graduation_result', $found);
+    }
+
+    public function downloadSkl(string $nisn)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        if (!$this->isGraduationOpen($settings)) {
+            abort(403, 'Pengumuman kelulusan belum dibuka.');
+        }
+
+        $list = json_decode($settings['data_graduations'] ?? '[]', true) ?: [];
+        $found = null;
+        foreach ($list as $item) {
+            if (trim($item['nisn'] ?? '') === trim($nisn)) {
+                $found = $item;
+                break;
+            }
+        }
+
+        if (!$found || empty($found['skl_file'])) {
+            abort(404, 'File SKL belum tersedia.');
+        }
+
+        $path = storage_path('app/public/' . $found['skl_file']);
+        if (!file_exists($path)) {
+            abort(404, 'File SKL tidak ditemukan di server.');
+        }
+
+        $safeName = 'SKL_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $found['name'] ?? $nisn) . '.pdf';
+        return response()->download($path, $safeName);
+    }
+
 }
+
