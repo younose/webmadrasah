@@ -15,18 +15,16 @@ use Illuminate\Support\Str;
 
 class AdminController extends Controller
 {
-    // Helper: Cek apakah user yang login adalah Super Admin (akun pertama / id 1)
     private function isSuperAdmin(): bool
     {
         return Auth::check() && Auth::id() === 1;
     }
 
-    // Helper: Ambil daftar hak akses user
     private function getUserPermissions(?int $userId = null): array
     {
         $userId = $userId ?? Auth::id();
         if ($userId === 1) {
-            return ['settings', 'apps', 'posts', 'galleries', 'students', 'teachers', 'accreditation', 'extracurriculars', 'staff'];
+            return ['settings', 'ppdb', 'students', 'teachers', 'accreditation', 'extracurriculars', 'apps', 'posts', 'galleries', 'staff'];
         }
         $allPerms = json_decode(Setting::getVal('staff_permissions', '{}'), true) ?: [];
         return $allPerms[$userId] ?? [];
@@ -77,7 +75,6 @@ class AdminController extends Controller
         $permissions = $this->getUserPermissions();
         $isSuperAdmin = $this->isSuperAdmin();
 
-        // Default tab diarahkan ke menu pertama yang boleh diakses user
         $defaultTab = $permissions[0] ?? 'settings';
         $tab = $request->get('tab', $defaultTab);
 
@@ -93,13 +90,14 @@ class AdminController extends Controller
         $students = json_decode($settings['data_students'] ?? '[]', true) ?: [];
         $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
         $extracurriculars = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
+        $ppdbList = json_decode($settings['data_ppdb'] ?? '[]', true) ?: [];
 
         $staffUsers = $isSuperAdmin ? User::where('id', '!=', 1)->get() : collect();
         $allStaffPerms = json_decode($settings['staff_permissions'] ?? '{}', true) ?: [];
 
         return view('admin.dashboard', compact(
             'tab', 'permissions', 'isSuperAdmin', 'settings', 'apps', 'posts', 'galleries',
-            'students', 'teachers', 'extracurriculars', 'staffUsers', 'allStaffPerms'
+            'students', 'teachers', 'extracurriculars', 'ppdbList', 'staffUsers', 'allStaffPerms'
         ));
     }
 
@@ -242,7 +240,7 @@ class AdminController extends Controller
         return redirect()->route('admin.dashboard', ['tab' => 'galleries'])->with('success', 'Foto dihapus.');
     }
 
-    // ==================== PESERTA DIDIK (SISWA PER KELAS) ====================
+    // ==================== PESERTA DIDIK (MANUAL + IMPORT EXCEL/CSV) ====================
     public function storeStudent(Request $request)
     {
         $this->authorizeModule('students');
@@ -259,9 +257,12 @@ class AdminController extends Controller
             $name = trim($line);
             if ($name !== '') {
                 $students[] = [
-                    'id' => uniqid('std_'),
+                    'id'         => uniqid('std_'),
+                    'nis'        => '',
+                    'name'       => $name,
+                    'gender'     => '',
                     'class_name' => trim($request->class_name),
-                    'name' => $name,
+                    'status'     => 'Aktif',
                 ];
                 $added++;
             }
@@ -274,6 +275,152 @@ class AdminController extends Controller
             ->with('success', "$added siswa berhasil ditambahkan ke kelas {$request->class_name}!");
     }
 
+    private function parseXlsxRows(string $filePath): array
+    {
+        $rows = [];
+        $zip = new \ZipArchive();
+        if ($zip->open($filePath) !== true) {
+            return $rows;
+        }
+
+        $sharedStrings = [];
+        if (($ssXml = $zip->getFromName('xl/sharedStrings.xml')) !== false) {
+            $xml = simplexml_load_string($ssXml);
+            foreach ($xml->si as $si) {
+                $text = '';
+                if (isset($si->t)) {
+                    $text = (string) $si->t;
+                } elseif (isset($si->r)) {
+                    foreach ($si->r as $r) {
+                        $text .= (string) $r->t;
+                    }
+                }
+                $sharedStrings[] = $text;
+            }
+        }
+
+        $sheetXml = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $zip->close();
+        if ($sheetXml === false) {
+            return $rows;
+        }
+
+        $xml = simplexml_load_string($sheetXml);
+        if (!isset($xml->sheetData->row)) {
+            return $rows;
+        }
+
+        foreach ($xml->sheetData->row as $row) {
+            $rowData = [];
+            foreach ($row->c as $cell) {
+                $ref = (string) $cell['r'];
+                preg_match('/^([A-Z]+)/', $ref, $m);
+                $colLetters = $m[1] ?? 'A';
+                $colIdx = 0;
+                for ($i = 0; $i < strlen($colLetters); $i++) {
+                    $colIdx = $colIdx * 26 + (ord($colLetters[$i]) - ord('A') + 1);
+                }
+                $colIdx--;
+
+                $type = (string) $cell['t'];
+                $val = '';
+                if ($type === 's') {
+                    $val = $sharedStrings[(int) $cell->v] ?? '';
+                } elseif ($type === 'inlineStr') {
+                    $val = (string) ($cell->is->t ?? '');
+                } else {
+                    $val = (string) ($cell->v ?? '');
+                }
+                $rowData[$colIdx] = trim($val);
+            }
+            if (!empty($rowData)) {
+                $maxCol = max(array_keys($rowData));
+                $normalized = [];
+                for ($c = 0; $c <= $maxCol; $c++) {
+                    $normalized[] = $rowData[$c] ?? '';
+                }
+                $rows[] = $normalized;
+            }
+        }
+        return $rows;
+    }
+
+    public function importStudents(Request $request)
+    {
+        $this->authorizeModule('students');
+        $request->validate([
+            'excel_file' => 'required|file|mimes:xlsx,csv,txt|max:5120',
+        ]);
+
+        $file = $request->file('excel_file');
+        $ext = strtolower($file->getClientOriginalExtension());
+        $rows = [];
+
+        if ($ext === 'xlsx') {
+            $rows = $this->parseXlsxRows($file->getRealPath());
+        } else {
+            if (($handle = fopen($file->getRealPath(), 'r')) !== false) {
+                while (($data = fgetcsv($handle, 2000, ',')) !== false) {
+                    $rows[] = array_map('trim', $data);
+                }
+                fclose($handle);
+            }
+        }
+
+        if (count($rows) < 2) {
+            return back()->withErrors(['File kosong atau tidak sesuai format Template Data Siswa.']);
+        }
+
+        // Petakan kolom berdasarkan header (no, Nama, NIS, L/P, Jenjang, Paralel, Status)
+        $headers = array_map(fn($h) => strtolower(trim($h)), $rows[0]);
+        $idxNama    = array_search('nama', $headers);
+        $idxNis     = array_search('nis', $headers);
+        $idxLp      = array_search('l/p', $headers);
+        $idxJenjang = array_search('jenjang', $headers);
+        $idxParalel = array_search('paralel', $headers);
+        $idxStatus  = array_search('status', $headers);
+        $idxKelas   = array_search('kelas', $headers);
+
+        if ($idxNama === false) {
+            return back()->withErrors(['Kolom "Nama" tidak ditemukan di baris pertama file Excel.']);
+        }
+
+        $students = json_decode(Setting::getVal('data_students', '[]'), true) ?: [];
+        $added = 0;
+
+        for ($i = 1; $i < count($rows); $i++) {
+            $r = $rows[$i];
+            $nama = trim($r[$idxNama] ?? '');
+            if ($nama === '') continue;
+
+            // Gabungkan Jenjang + Paralel menjadi Kelas (cth: 10-1)
+            $kelas = 'Lainnya';
+            if ($idxKelas !== false && !empty($r[$idxKelas])) {
+                $kelas = trim($r[$idxKelas]);
+            } elseif ($idxJenjang !== false) {
+                $jenjang = trim($r[$idxJenjang] ?? '');
+                $paralel = $idxParalel !== false ? trim($r[$idxParalel] ?? '') : '';
+                $kelas = $paralel !== '' ? "{$jenjang}-{$paralel}" : ($jenjang ?: 'Lainnya');
+            }
+
+            $students[] = [
+                'id'         => uniqid('std_'),
+                'nis'        => $idxNis !== false ? trim($r[$idxNis] ?? '') : '',
+                'name'       => $nama,
+                'gender'     => $idxLp !== false ? trim($r[$idxLp] ?? '') : '',
+                'class_name' => $kelas,
+                'status'     => $idxStatus !== false ? (trim($r[$idxStatus] ?? '') ?: 'Aktif') : 'Aktif',
+            ];
+            $added++;
+        }
+
+        Setting::setVal('data_students', json_encode($students));
+        Setting::setVal('stat_students', (string) count($students));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'students'])
+            ->with('success', "Berhasil mengimpor $added data siswa dari file Excel!");
+    }
+
     public function destroyStudent(string $id)
     {
         $this->authorizeModule('students');
@@ -284,6 +431,126 @@ class AdminController extends Controller
         Setting::setVal('stat_students', (string) count($students));
 
         return redirect()->route('admin.dashboard', ['tab' => 'students'])->with('success', 'Data siswa dihapus.');
+    }
+
+    public function destroyAllStudents()
+    {
+        $this->authorizeModule('students');
+        Setting::setVal('data_students', '[]');
+        Setting::setVal('stat_students', '0');
+
+        return redirect()->route('admin.dashboard', ['tab' => 'students'])->with('success', 'Semua data siswa berhasil dikosongkan.');
+    }
+
+    // ==================== PPDB (PENDAFTARAN SISWA BARU) ====================
+    public function updatePpdbSettings(Request $request)
+    {
+        $this->authorizeModule('ppdb');
+        $request->validate([
+            'ppdb_start' => 'required|date',
+            'ppdb_end'   => 'required|date|after:ppdb_start',
+            'ppdb_info'  => 'nullable|string|max:500',
+        ]);
+
+        Setting::setVal('ppdb_start', $request->ppdb_start);
+        Setting::setVal('ppdb_end', $request->ppdb_end);
+        Setting::setVal('ppdb_info', trim($request->ppdb_info ?? ''));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'ppdb'])
+            ->with('success', 'Jadwal pendaftaran PPDB berhasil disimpan!');
+    }
+
+    public function storePpdbAdmin(Request $request)
+    {
+        $this->authorizeModule('ppdb');
+        $data = $request->validate([
+            'name'          => 'required|string|max:150',
+            'nisn'          => 'nullable|string|max:30',
+            'nik'           => 'nullable|string|max:30',
+            'gender'        => 'required|in:L,P',
+            'birth_place'   => 'required|string|max:100',
+            'birth_date'    => 'required|date',
+            'origin_school' => 'required|string|max:150',
+            'address'       => 'required|string|max:300',
+            'parent_name'   => 'required|string|max:150',
+            'phone'         => 'required|string|max:30',
+            'kk_file'       => 'nullable|mimes:jpg,jpeg,png,pdf|max:4096',
+        ]);
+
+        $kkPath = null;
+        if ($request->hasFile('kk_file')) {
+            $kkPath = $request->file('kk_file')->store('ppdb_kk', 'public');
+        }
+
+        $ppdbList = json_decode(Setting::getVal('data_ppdb', '[]'), true) ?: [];
+        $ppdbList[] = [
+            'id'            => uniqid('ppdb_'),
+            'reg_no'        => 'PPDB-' . date('Y') . '-' . str_pad(count($ppdbList) + 1, 3, '0', STR_PAD_LEFT),
+            'name'          => trim($data['name']),
+            'nisn'          => trim($data['nisn'] ?? ''),
+            'nik'           => trim($data['nik'] ?? ''),
+            'gender'        => $data['gender'],
+            'birth_place'   => trim($data['birth_place']),
+            'birth_date'    => $data['birth_date'],
+            'origin_school' => trim($data['origin_school']),
+            'address'       => trim($data['address']),
+            'parent_name'   => trim($data['parent_name']),
+            'phone'         => trim($data['phone']),
+            'kk_file'       => $kkPath,
+            'created_at'    => now()->format('d-m-Y H:i'),
+        ];
+
+        Setting::setVal('data_ppdb', json_encode($ppdbList));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'ppdb'])
+            ->with('success', 'Pendaftar baru (' . $data['name'] . ') berhasil ditambahkan oleh panitia!');
+    }
+
+    public function destroyPpdb(string $id)
+    {
+        $this->authorizeModule('ppdb');
+        $ppdbList = json_decode(Setting::getVal('data_ppdb', '[]'), true) ?: [];
+        foreach ($ppdbList as $item) {
+            if (($item['id'] ?? '') === $id && !empty($item['kk_file'])) {
+                Storage::disk('public')->delete($item['kk_file']);
+            }
+        }
+        $ppdbList = array_values(array_filter($ppdbList, fn($p) => ($p['id'] ?? '') !== $id));
+        Setting::setVal('data_ppdb', json_encode($ppdbList));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'ppdb'])->with('success', 'Data pendaftar dihapus.');
+    }
+
+    public function exportPpdb()
+    {
+        $this->authorizeModule('ppdb');
+        $ppdbList = json_decode(Setting::getVal('data_ppdb', '[]'), true) ?: [];
+        $filename = 'Data_PPDB_' . date('Y-m-d') . '.csv';
+
+        return response()->streamDownload(function () use ($ppdbList) {
+            $out = fopen('php://output', 'w');
+            // UTF-8 BOM agar Excel langsung membaca kolom dengan rapi
+            fprintf($out, chr(0xEF) . chr(0xBB) . chr(0xBF));
+            fputcsv($out, ['No Daftar', 'Nama Lengkap', 'NISN', 'NIK', 'L/P', 'Tempat Lahir', 'Tanggal Lahir', 'Asal Sekolah', 'Alamat', 'Nama Orang Tua/Wali', 'No HP/WA', 'Status KK', 'Waktu Daftar']);
+            foreach ($ppdbList as $p) {
+                fputcsv($out, [
+                    $p['reg_no'] ?? '-',
+                    $p['name'] ?? '-',
+                    $p['nisn'] ?? '-',
+                    $p['nik'] ?? '-',
+                    $p['gender'] ?? '-',
+                    $p['birth_place'] ?? '-',
+                    $p['birth_date'] ?? '-',
+                    $p['origin_school'] ?? '-',
+                    $p['address'] ?? '-',
+                    $p['parent_name'] ?? '-',
+                    $p['phone'] ?? '-',
+                    !empty($p['kk_file']) ? 'Sudah Upload' : 'Belum Upload',
+                    $p['created_at'] ?? '-',
+                ]);
+            }
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
     // ==================== GURU & TENDIK ====================
@@ -324,7 +591,7 @@ class AdminController extends Controller
         return redirect()->route('admin.dashboard', ['tab' => 'teachers'])->with('success', 'Data Guru/Tendik dihapus.');
     }
 
-    // ==================== SERTIFIKAT AKREDITASI (PDF / JPG / PNG) ====================
+    // ==================== SERTIFIKAT AKREDITASI ====================
     public function updateAccreditation(Request $request)
     {
         $this->authorizeModule('accreditation');

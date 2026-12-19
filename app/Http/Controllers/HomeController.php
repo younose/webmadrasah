@@ -6,6 +6,7 @@ use App\Models\Setting;
 use App\Models\PortalApp;
 use App\Models\Post;
 use App\Models\Gallery;
+use Illuminate\Http\Request;
 
 class HomeController extends Controller
 {
@@ -16,12 +17,10 @@ class HomeController extends Controller
         $posts = Post::where('is_published', true)->latest()->take(6)->get();
         $galleries = Gallery::latest()->get();
 
-        // Data Fase 2 (diambil dari settings JSON)
         $students = json_decode($settings['data_students'] ?? '[]', true) ?: [];
         $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
         $extracurriculars = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
 
-        // Kelompokkan siswa berdasarkan kelas & urutkan nama kelasnya
         $studentsByClass = [];
         foreach ($students as $s) {
             $kelas = $s['class_name'] ?? 'Lainnya';
@@ -35,7 +34,7 @@ class HomeController extends Controller
         ));
     }
 
-        public function showPost($slug)
+    public function showPost($slug)
     {
         $settings = Setting::pluck('value', 'key')->toArray();
         $post = Post::where('slug', $slug)->firstOrFail();
@@ -48,4 +47,72 @@ class HomeController extends Controller
         return view('post-detail', compact('settings', 'post', 'recentPosts'));
     }
 
+    private function isPpdbOpen(array $settings): bool
+    {
+        $start = $settings['ppdb_start'] ?? null;
+        $end = $settings['ppdb_end'] ?? null;
+        if (!$start || !$end) {
+            return false;
+        }
+        $now = now();
+        return $now->between(\Carbon\Carbon::parse($start), \Carbon\Carbon::parse($end));
+    }
+
+    public function showPpdb()
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $isOpen = $this->isPpdbOpen($settings);
+
+        return view('ppdb', compact('settings', 'isOpen'));
+    }
+
+    public function storePpdb(Request $request)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        if (!$this->isPpdbOpen($settings)) {
+            return back()->withErrors(['Pendaftaran saat ini sedang ditutup.']);
+        }
+
+        $data = $request->validate([
+            'name'          => 'required|string|max:150',
+            'nisn'          => 'nullable|string|max:30',
+            'nik'           => 'nullable|string|max:30',
+            'gender'        => 'required|in:L,P',
+            'birth_place'   => 'required|string|max:100',
+            'birth_date'    => 'required|date',
+            'origin_school' => 'required|string|max:150',
+            'address'       => 'required|string|max:300',
+            'parent_name'   => 'required|string|max:150',
+            'phone'         => 'required|string|max:30',
+            'kk_file'       => 'nullable|mimes:jpg,jpeg,png,pdf|max:4096',
+        ]);
+
+        $kkPath = null;
+        if ($request->hasFile('kk_file')) {
+            $kkPath = $request->file('kk_file')->store('ppdb_kk', 'public');
+        }
+
+        $ppdbList = json_decode(Setting::getVal('data_ppdb', '[]'), true) ?: [];
+        $ppdbList[] = [
+            'id'            => uniqid('ppdb_'),
+            'reg_no'        => 'PPDB-' . date('Y') . '-' . str_pad(count($ppdbList) + 1, 3, '0', STR_PAD_LEFT),
+            'name'          => trim($data['name']),
+            'nisn'          => trim($data['nisn'] ?? ''),
+            'nik'           => trim($data['nik'] ?? ''),
+            'gender'        => $data['gender'],
+            'birth_place'   => trim($data['birth_place']),
+            'birth_date'    => $data['birth_date'],
+            'origin_school' => trim($data['origin_school']),
+            'address'       => trim($data['address']),
+            'parent_name'   => trim($data['parent_name']),
+            'phone'         => trim($data['phone']),
+            'kk_file'       => $kkPath,
+            'created_at'    => now()->format('d-m-Y H:i'),
+        ];
+
+        Setting::setVal('data_ppdb', json_encode($ppdbList));
+
+        return redirect()->route('ppdb.show')
+            ->with('success', 'Alhamdulillah! Pendaftaran atas nama ' . $data['name'] . ' berhasil tersimpan.');
+    }
 }
