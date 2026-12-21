@@ -28,7 +28,6 @@ class EmaEmuController extends Controller
         $allAgendas = $this->loadAgendas($settings);
         $activeAgendas = $this->filterActiveAgendas($allAgendas, $today);
 
-        // Ambil agenda hari ini & besok (atau 3 agenda aktif terdekat) untuk strip layar kiosk
         $tomorrowStr = $today->copy()->addDay()->toDateString();
         $todayStr = $today->toDateString();
 
@@ -145,13 +144,14 @@ class EmaEmuController extends Controller
             ->with('success', 'Agenda berhasil dihapus.');
     }
 
-    // Menerima pertanyaan suara/teks dan mengembalikan jawaban + ekspresi
+    // Menerima pertanyaan suara/teks dan mengembalikan jawaban + ekspresi + konteks entitas
     public function ask(Request $request)
     {
         $request->validate([
-            'question' => 'required|string|max:500',
-            'persona'  => 'nullable|in:ema,emu',
-            'history'  => 'nullable|array',
+            'question'       => 'required|string|max:500',
+            'persona'        => 'nullable|in:ema,emu',
+            'history'        => 'nullable|array',
+            'entity_context' => 'nullable|array',
         ]);
 
         $question = trim($request->input('question'));
@@ -161,14 +161,17 @@ class EmaEmuController extends Controller
         $timeInfo = $this->getCurrentTimeWib();
 
         // 1. Kumpulkan data asli madrasah secara real-time
-        $settings = Setting::pluck('value', 'key')->toArray();
-        $students = json_decode($settings['data_students'] ?? '[]', true) ?: [];
-        $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
-        $ekskuls  = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
+        $settings    = Setting::pluck('value', 'key')->toArray();
+        $rawStudents = json_decode($settings['data_students'] ?? '[]', true) ?: [];
+        $rawTeachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
+        $ekskuls     = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
+
+        $students = $this->normalizeStudents($rawStudents);
+        $teachers = $this->normalizeTeachers($rawTeachers);
 
         $schoolName     = $settings['school_name'] ?? 'MAS Mambaul Ulum';
-        $studentCount   = count($students);
-        $teacherCount   = count($teachers);
+        $studentCount   = !empty($students) ? count($students) : count($rawStudents);
+        $teacherCount   = !empty($teachers) ? count($teachers) : count($rawTeachers);
         $ekskulCount    = count($ekskuls);
         $ekskulNames    = implode(', ', array_filter(array_column($ekskuls, 'name')));
         $headmaster     = $settings['headmaster_name'] ?? 'Kepala Madrasah';
@@ -181,30 +184,36 @@ class EmaEmuController extends Controller
         $email          = trim($settings['email'] ?? '');
         $extraKnowledge = trim($settings['ema_emu_knowledge'] ?? '');
 
-        $allAgendas = $this->loadAgendas($settings);
-        $activeAgendas = $this->filterActiveAgendas($allAgendas, $today);
+        $allAgendas        = $this->loadAgendas($settings);
+        $activeAgendas     = $this->filterActiveAgendas($allAgendas, $today);
         $agendaPromptBlock = $this->buildAgendaPromptBlock(array_slice($activeAgendas, 0, 20), $today);
+
+        $prevEntityContext = $this->sanitizeEntityContext($request->input('entity_context'));
+        $directoryResult   = $this->resolveDirectoryQuery($question, $students, $teachers, $prevEntityContext, $schoolName, $botName);
+        $nextEntityContext = $directoryResult['next_context'] ?? null;
+        $directorySnippet  = $directoryResult['prompt_snippet'] ?? '';
 
         $apiKey = !empty($settings['gemini_api_key'])
             ? trim($settings['gemini_api_key'])
             : env('GEMINI_API_KEY');
 
         $schoolData = [
-            'schoolName'     => $schoolName,
-            'headmaster'     => $headmaster,
-            'studentCount'   => $studentCount,
-            'teacherCount'   => $teacherCount,
-            'ekskulCount'    => $ekskulCount,
-            'ekskulNames'    => $ekskulNames,
-            'accreditation'  => $accreditation,
-            'vision'         => $vision,
-            'mission'        => $mission,
-            'history'        => $historyText,
-            'address'        => $address,
-            'phone'          => $phone,
-            'email'          => $email,
-            'extraKnowledge' => $extraKnowledge,
-            'agendas'        => $activeAgendas,
+            'schoolName'      => $schoolName,
+            'headmaster'      => $headmaster,
+            'studentCount'    => $studentCount,
+            'teacherCount'    => $teacherCount,
+            'ekskulCount'     => $ekskulCount,
+            'ekskulNames'     => $ekskulNames,
+            'accreditation'   => $accreditation,
+            'vision'          => $vision,
+            'mission'         => $mission,
+            'history'         => $historyText,
+            'address'         => $address,
+            'phone'           => $phone,
+            'email'           => $email,
+            'extraKnowledge'  => $extraKnowledge,
+            'agendas'         => $activeAgendas,
+            'directoryResult' => $directoryResult,
         ];
 
         // Rapikan riwayat obrolan terakhir agar AI nyambung
@@ -229,7 +238,7 @@ class EmaEmuController extends Controller
         $apiBusy = false;
         $modelStatus = [];
 
-        // 2. Otak AI Gemini (dengan konteks waktu WIB, agenda bertanggal, dan riwayat obrolan)
+        // 2. Otak AI Gemini (menyertakan konteks waktu WIB, agenda, dan hasil pencarian siswa/guru yang relevan saja)
         if (!empty($apiKey)) {
             $personaStyle = $persona === 'emu'
                 ? 'santai, asik, jenaka tapi tetap sopan dan keren'
@@ -243,9 +252,9 @@ class EmaEmuController extends Controller
                 . "ATURAN PENTING:\n"
                 . "- Jika ada Agenda Khusus di tanggal yang ditanyakan dan memiliki Seragam Khusus, seragam khusus itu WAJIB mengalahkan jadwal seragam rutin harian.\n"
                 . "- Perhatikan sasaran kelas (Semua / Kelas X / Kelas XI / Kelas XII / Guru & Staf) jika penanya menyebut kelasnya.\n"
+                . "- Jika penanya menanyakan nama siswa/guru atau lanjutannya (kelas berapa, ngajar apa, jabatannya apa), WAJIB jawab akurat hanya berdasarkan Data Pencarian Siswa/Guru di bawah (jangan mengarang nama, kelas, atau mapel).\n"
                 . "- Jika sapaan waktu tidak cocok dengan jam WIB sekarang (contoh: selamat pagi saat malam), balas dengan candaan ringan sambil menyebut waktu aslinya.\n"
                 . "- Jika pertanyaan ngaco, iseng, atau di luar topik madrasah, tanggapi kreatif, lucu, dan sopan.\n"
-                . "- Jika ditanya fakta/agenda resmi madrasah, jawab akurat dari data berikut (jangan mengarang tanggal atau angka).\n"
                 . "Data resmi madrasah saat ini:\n"
                 . "- Nama Madrasah: {$schoolName}\n"
                 . "- Kepala Madrasah: {$headmaster}\n"
@@ -261,6 +270,7 @@ class EmaEmuController extends Controller
                 . "- Email: " . ($email ?: '-') . "\n"
                 . ($extraKnowledge !== '' ? "- Aturan & Info Tetap (Rutin): {$extraKnowledge}\n" : '')
                 . "\nAgenda & Pengumuman Resmi Mendatang:\n{$agendaPromptBlock}\n"
+                . ($directorySnippet !== '' ? "\nData Pencarian Siswa/Guru yang Relevan:\n{$directorySnippet}\n" : '')
                 . $historyBlock
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [BERCANDA], [RAMAH], [MIKIR], atau [SEDIH]. "
                 . "Contoh: [BERCANDA] Walah, ini sudah malam jam {$timeInfo['clock']} WIB lho, bukan pagi lagi!";
@@ -269,7 +279,7 @@ class EmaEmuController extends Controller
 
             foreach ($models as $model) {
                 try {
-                    $response = Http::timeout(12)
+                    $response = Http::timeout(10)
                         ->withHeaders([
                             'Content-Type'   => 'application/json',
                             'x-goog-api-key' => $apiKey,
@@ -282,7 +292,9 @@ class EmaEmuController extends Controller
                     if ($response->successful()) {
                         $rawText = $this->extractText($response->json() ?? []);
                         if ($rawText !== '') {
-                            return response()->json($this->parseEmotion($rawText));
+                            $parsed = $this->parseEmotion($rawText);
+                            $parsed['entity_context'] = $nextEntityContext;
+                            return response()->json($parsed);
                         }
                         $modelStatus[$model] = 'HTTP 200 (teks kosong)';
                     } else {
@@ -300,38 +312,566 @@ class EmaEmuController extends Controller
             $modelStatus['api_key'] = 'KOSONG';
         }
 
-        // 3. Fallback Lokal Cerdas (sadar waktu WIB, agenda bertanggal + override seragam, info tetap, dan humor)
+        // 3. Fallback Lokal Cerdas (sadar waktu WIB, agenda, cari siswa/guru + follow-up, info tetap, dan humor)
         $local = $this->localAnswer($question, $botName, $schoolData, $timeInfo, $today);
         if ($local !== null) {
+            if (!array_key_exists('entity_context', $local)) {
+                $local['entity_context'] = $nextEntityContext;
+            }
             $local['model_status'] = $modelStatus;
             return response()->json($local);
         }
 
         if ($apiBusy) {
             $busyReplies = [
-                "Waduh, pertanyaanmu unik nih sampai otak AI {$botName} lagi ngantri sebentar di server. Coba ulangi beberapa detik lagi, atau tanya seputar agenda, seragam, visi, misi, siswa, dan guru dulu ya!",
-                "Haha, server AI {$botName} lagi rame banget nih jam {$timeInfo['clock']} WIB. Sabar sebentar lalu coba tanya lagi, atau cek agenda besok dan info sekolah dulu yuk!",
-                "Ups, koneksi otak panjangku lagi padat antrean sementara nih. Sambil nunggu, {$botName} tetap siap jawab jadwal acara, pengumuman, seragam, visi, misi, atau jumlah siswa kok!",
+                "Waduh, kuota AI {$botName} lagi ngantri sebentar di server nih. Coba ulangi beberapa saat lagi, atau tanya dulu seputar agenda, seragam, nama siswa, guru, visi, dan misi ya!",
+                "Haha, server AI {$botName} lagi padat antrean jam {$timeInfo['clock']} WIB. Sambil nunggu, aku tetap bisa jawab info siswa, guru, jadwal acara, seragam, visi, atau misi kok!",
             ];
 
             return response()->json([
-                'reply'        => $this->pick($busyReplies),
-                'emotion'      => 'playful',
-                'model_status' => $modelStatus,
+                'reply'          => $this->pick($busyReplies),
+                'emotion'        => 'playful',
+                'entity_context' => $prevEntityContext,
+                'model_status'   => $modelStatus,
             ]);
         }
 
         $fallbackReplies = [
-            "Haha, pertanyaanmu bikin sirkuit {$botName} mikir keras nih! Aku paling jago soal agenda, pengumuman, seragam, visi, misi, sejarah, siswa, guru, atau ekskul.",
+            "Haha, pertanyaanmu bikin sirkuit {$botName} mikir keras nih! Aku paling jago soal agenda, seragam, cek nama siswa dan guru, visi, misi, sejarah, atau ekskul.",
             "Waduh, aku {$botName} belum nangkep maksudnya nih. Coba tanya dengan kalimat lain atau soal info {$schoolName} ya!",
         ];
 
         return response()->json([
-            'reply'        => $this->pick($fallbackReplies),
-            'emotion'      => 'thinking',
-            'model_status' => $modelStatus,
+            'reply'          => $this->pick($fallbackReplies),
+            'emotion'        => 'thinking',
+            'entity_context' => $prevEntityContext,
+            'model_status'   => $modelStatus,
         ]);
     }
+
+    // =========================================================================
+    // PENCARIAN SISWA & GURU + KONTEKS OBROLAN LANJUTAN (FOLLOW-UP)
+    // =========================================================================
+
+    private function extractField(array $row, array $candidateKeys): string
+    {
+        $lowerMap = [];
+        foreach ($row as $k => $v) {
+            $lowerMap[mb_strtolower((string) $k)] = $v;
+        }
+        foreach ($candidateKeys as $key) {
+            $lk = mb_strtolower($key);
+            if (isset($lowerMap[$lk]) && is_scalar($lowerMap[$lk])) {
+                $val = trim((string) $lowerMap[$lk]);
+                if ($val !== '' && $val !== '-') {
+                    return $val;
+                }
+            }
+        }
+        return '';
+    }
+
+    private function normalizeStudents(array $rawStudents): array
+    {
+        $list = [];
+        foreach ($rawStudents as $key => $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $name = $this->extractField($item, ['name', 'nama', 'nama_siswa', 'nama_lengkap', 'student_name', 'full_name']);
+            if ($name !== '') {
+                $list[] = [
+                    'name'   => $name,
+                    'class'  => $this->extractField($item, ['class', 'kelas', 'rombel', 'grade', 'tingkat', 'class_name']),
+                    'major'  => $this->extractField($item, ['major', 'jurusan', 'program', 'peminatan']),
+                    'gender' => $this->extractField($item, ['gender', 'jk', 'jenis_kelamin', 'l_p']),
+                ];
+            } elseif (isset($item[0]) && is_array($item[0])) {
+                // Antisipasi jika data_students dikelompokkan per kelas
+                $groupClass = is_string($key) ? trim($key) : '';
+                foreach ($item as $sub) {
+                    if (!is_array($sub)) {
+                        continue;
+                    }
+                    $subName = $this->extractField($sub, ['name', 'nama', 'nama_siswa', 'nama_lengkap', 'student_name']);
+                    if ($subName !== '') {
+                        $list[] = [
+                            'name'   => $subName,
+                            'class'  => $this->extractField($sub, ['class', 'kelas', 'rombel', 'grade']) ?: $groupClass,
+                            'major'  => $this->extractField($sub, ['major', 'jurusan', 'program']),
+                            'gender' => $this->extractField($sub, ['gender', 'jk', 'jenis_kelamin', 'l_p']),
+                        ];
+                    }
+                }
+            }
+        }
+        return $list;
+    }
+
+    private function normalizeTeachers(array $rawTeachers): array
+    {
+        $list = [];
+        foreach ($rawTeachers as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $name = $this->extractField($item, ['name', 'nama', 'nama_guru', 'nama_lengkap', 'teacher_name', 'full_name']);
+            if ($name === '') {
+                continue;
+            }
+            $list[] = [
+                'name'      => $name,
+                'subject'   => $this->extractField($item, ['subject', 'mapel', 'mata_pelajaran', 'pelajaran', 'bidang', 'mengajar', 'bidang_studi']),
+                'position'  => $this->extractField($item, ['position', 'jabatan', 'role', 'tugas', 'tugas_tambahan', 'status', 'keterangan', 'title']),
+                'homeroom'  => $this->extractField($item, ['wali_kelas', 'homeroom', 'walas']),
+                'education' => $this->extractField($item, ['education', 'pendidikan', 'lulusan', 'gelar']),
+            ];
+        }
+        return $list;
+    }
+
+    private function sanitizeEntityContext($raw): ?array
+    {
+        if (!is_array($raw)) {
+            return null;
+        }
+        $type = $raw['type'] ?? '';
+        if (!in_array($type, ['student', 'teacher'], true) || empty($raw['items']) || !is_array($raw['items'])) {
+            return null;
+        }
+
+        $items = [];
+        foreach (array_slice($raw['items'], 0, 5) as $it) {
+            if (!is_array($it) || empty($it['name'])) {
+                continue;
+            }
+            if ($type === 'student') {
+                $items[] = [
+                    'name'   => mb_substr(trim((string) $it['name']), 0, 120),
+                    'class'  => mb_substr(trim((string) ($it['class'] ?? '')), 0, 60),
+                    'major'  => mb_substr(trim((string) ($it['major'] ?? '')), 0, 60),
+                    'gender' => mb_substr(trim((string) ($it['gender'] ?? '')), 0, 30),
+                ];
+            } else {
+                $items[] = [
+                    'name'      => mb_substr(trim((string) $it['name']), 0, 120),
+                    'subject'   => mb_substr(trim((string) ($it['subject'] ?? '')), 0, 120),
+                    'position'  => mb_substr(trim((string) ($it['position'] ?? '')), 0, 120),
+                    'homeroom'  => mb_substr(trim((string) ($it['homeroom'] ?? '')), 0, 60),
+                    'education' => mb_substr(trim((string) ($it['education'] ?? '')), 0, 80),
+                ];
+            }
+        }
+
+        return !empty($items) ? ['type' => $type, 'items' => $items] : null;
+    }
+
+    private function extractPersonSearchTerm(string $q): string
+    {
+        $lower = mb_strtolower($q);
+        $clean = trim(preg_replace('/[^a-z0-9\s\.\'-]+/u', ' ', $lower));
+
+        // 1. Pola eksplisit: "namanya X" / "bernama X" / "nama X"
+        if (preg_match('/\b(?:namanya|bernama|yang\s+bernama|yang\s+namanya|nama)\s+([a-z0-9\s\.\'-]{1,60})/u', $clean, $m)) {
+            $candidate = $this->stripTrailingPersonFillers($m[1]);
+            if ($candidate !== '') {
+                return $candidate;
+            }
+        }
+
+        // 2. Pola sebutan: "guru X" / "pak X" / "bu X" / "ustadz X" / "siswa X"
+        if (preg_match('/\b(?:guru|pak|bapak|bu|ibu|ustadzah|ustadz|ustad|siswa|siswanya|murid|muridnya)\s+(?:yang\s+)?(?:namanya\s+|bernama\s+)?([a-z0-9\s\.\'-]{1,60})/u', $clean, $m)) {
+            $candidate = $this->stripTrailingPersonFillers($m[1]);
+            if ($candidate !== '') {
+                return $candidate;
+            }
+        }
+
+        // 3. Pola langsung: "X kelas berapa" / "X ngajar apa" / "X jabatannya apa"
+        if (preg_match('/^([a-z0-9\s\.\'-]{2,45}?)\s+(?:kelas\s+berapa|di\s+kelas|ngajar|mengajar|mapel|jabatan|wali\s+kelas|itu\s+kelas|itu\s+ngajar|itu\s+guru|itu\s+siswa)/u', $clean, $m)) {
+            $candidate = $this->stripLeadingPersonFillers($m[1]);
+            $candidate = $this->stripTrailingPersonFillers($candidate);
+            if ($candidate !== '') {
+                return $candidate;
+            }
+        }
+
+        return '';
+    }
+
+    private function stripLeadingPersonFillers(string $text): string
+    {
+        $text = trim($text);
+        $pattern = '/^(?:eh|hai|halo|coba|tolong|tanya|cek|cari|apakah|apa|ada|nggak|gak|ga|tidak|yang|si|pak|bapak|bu|ibu|ustadz|ustadzah|ustad|guru|siswa|siswanya|murid|anak|kalau|kalo|terus|nah|itu|ini)\s+/u';
+        while (preg_match($pattern, $text)) {
+            $text = trim(preg_replace($pattern, '', $text));
+        }
+        return $text;
+    }
+
+    private function stripTrailingPersonFillers(string $text): string
+    {
+        $text = $this->stripLeadingPersonFillers($text);
+        $cutPattern = '/\b(?:di\s+sekolah|disekolah|di\s+madrasah|dimadrasah|di\s+sini|disini|kelas\s+berapa|di\s+kelas|jurusan|ngajar|mengajar|mapel|mata\s+pelajaran|jabatan|jabatannya|wali\s+kelas|tugas|tugasnya|pendidikan|gak|ga|nggak|tidak|kah|apa|siapa|mana|berapa|ya|yah|nih|dong|sih|itu|ini|ada)\b.*$/u';
+        $text = trim(preg_replace($cutPattern, '', $text));
+        $text = trim($text, " .'-");
+
+        // Tolak jika hasilnya cuma kata ganti / kata umum
+        $blocked = ['dia', 'beliau', 'mereka', 'nya', 'ini', 'itu', 'berapa', 'apa', 'siapa', 'mana', 'sini', 'sekolah', 'madrasah', 'semua', 'semuanya', 'orang', 'anak', 'kelas'];
+        if (in_array($text, $blocked, true)) {
+            return '';
+        }
+
+        return $text;
+    }
+
+    private function searchPeopleByName(array $people, string $term): array
+    {
+        $termClean = trim(preg_replace('/[^a-z0-9\s]+/u', ' ', mb_strtolower($term)));
+        if ($termClean === '') {
+            return [];
+        }
+
+        $tokens = array_values(array_filter(preg_split('/\s+/', $termClean)));
+        if (empty($tokens)) {
+            return [];
+        }
+
+        $scored = [];
+        foreach ($people as $person) {
+            $nameNorm = trim(preg_replace('/[^a-z0-9\s]+/u', ' ', mb_strtolower($person['name'])));
+            $nameWords = preg_split('/\s+/', $nameNorm);
+
+            // Jika pencarian cuma 1 huruf (misal "guru a"), harus cocok tepat sebagai kata utuh
+            if (count($tokens) === 1 && mb_strlen($tokens[0]) <= 2) {
+                if (in_array($tokens[0], $nameWords, true)) {
+                    $scored[] = ['score' => 5, 'item' => $person];
+                }
+                continue;
+            }
+
+            $matchedTokens = 0;
+            $bonus = 0;
+            foreach ($tokens as $tok) {
+                if (in_array($tok, $nameWords, true)) {
+                    $matchedTokens++;
+                    $bonus += 3;
+                } elseif (mb_strlen($tok) >= 3 && str_contains($nameNorm, $tok)) {
+                    $matchedTokens++;
+                    $bonus += 1;
+                }
+            }
+
+            if ($matchedTokens === count($tokens)) {
+                $scored[] = ['score' => $bonus, 'item' => $person];
+            }
+        }
+
+        usort($scored, fn ($a, $b) => $b['score'] <=> $a['score']);
+        return array_map(fn ($s) => $s['item'], $scored);
+    }
+
+    private function formatStudentDetail(array $s): string
+    {
+        $parts = [$s['name']];
+        if ($s['class'] !== '') {
+            $parts[] = "kelas {$s['class']}";
+        }
+        if ($s['major'] !== '' && !str_contains(mb_strtolower($s['class']), mb_strtolower($s['major']))) {
+            $parts[] = "jurusan {$s['major']}";
+        }
+        if (count($parts) === 1) {
+            return "{$s['name']} (detail kelasnya belum tercatat di panel admin)";
+        }
+        return $parts[0] . ' di ' . implode(', ', array_slice($parts, 1));
+    }
+
+    private function formatTeacherDetail(array $t, string $focus = 'all'): string
+    {
+        $details = [];
+        if (($focus === 'all' || $focus === 'subject') && $t['subject'] !== '') {
+            $details[] = "mengajar {$t['subject']}";
+        }
+        if (($focus === 'all' || $focus === 'position') && $t['position'] !== '') {
+            $details[] = "jabatan/tugas: {$t['position']}";
+        }
+        if (($focus === 'all' || $focus === 'homeroom') && $t['homeroom'] !== '') {
+            $details[] = "wali kelas {$t['homeroom']}";
+        }
+        if (($focus === 'all' || $focus === 'education') && $t['education'] !== '') {
+            $details[] = "pendidikan {$t['education']}";
+        }
+
+        // Jika user tanya fokus spesifik (misal mapel) tapi kolom mapel kosong, tetap tampilkan info lain yang ada
+        if (empty($details) && $focus !== 'all') {
+            if ($t['subject'] !== '') {
+                $details[] = "mengajar {$t['subject']}";
+            }
+            if ($t['position'] !== '') {
+                $details[] = "jabatan/tugas: {$t['position']}";
+            }
+            if ($t['homeroom'] !== '') {
+                $details[] = "wali kelas {$t['homeroom']}";
+            }
+        }
+
+        if (empty($details)) {
+            return "{$t['name']} terdaftar di data madrasah, namun detail mata pelajaran atau jabatannya belum diisi di panel admin.";
+        }
+
+        return "{$t['name']} (" . implode(', ', $details) . ').';
+    }
+
+    private function buildDirectoryPromptSnippet(string $type, array $items): string
+    {
+        $lines = [];
+        foreach (array_slice($items, 0, 5) as $it) {
+            if ($type === 'student') {
+                $lines[] = '- Siswa: ' . $it['name']
+                    . ($it['class'] !== '' ? ' | Kelas: ' . $it['class'] : '')
+                    . ($it['major'] !== '' ? ' | Jurusan: ' . $it['major'] : '');
+            } else {
+                $lines[] = '- Guru/Tendik: ' . $it['name']
+                    . ($it['subject'] !== '' ? ' | Mapel: ' . $it['subject'] : '')
+                    . ($it['position'] !== '' ? ' | Jabatan/Tugas: ' . $it['position'] : '')
+                    . ($it['homeroom'] !== '' ? ' | Wali Kelas: ' . $it['homeroom'] : '')
+                    . ($it['education'] !== '' ? ' | Pendidikan: ' . $it['education'] : '');
+            }
+        }
+        return implode("\n", $lines);
+    }
+
+    private function resolveDirectoryQuery(
+        string $q,
+        array $students,
+        array $teachers,
+        ?array $prevContext,
+        string $schoolName,
+        string $botName
+    ): array {
+        $lower = trim(mb_strtolower($q));
+
+        // Jangan tangkap pertanyaan jumlah total ("berapa siswa", "jumlah guru")
+        if ($this->containsAny($lower, ['berapa siswa', 'jumlah siswa', 'total siswa', 'berapa murid', 'jumlah murid', 'berapa guru', 'jumlah guru', 'total guru', 'berapa tendik'])) {
+            return ['handled' => false, 'next_context' => null, 'prompt_snippet' => ''];
+        }
+
+        // Jangan tangkap pertanyaan agenda / seragam / visi / misi / sejarah / alamat
+        if ($this->containsAny($lower, ['seragam', 'baju', 'visi', 'misi', 'sejarah', 'alamat', 'akreditasi', 'ekskul', 'ekstrakurikuler', 'ppdb', 'agenda', 'pengumuman'])) {
+            return ['handled' => false, 'next_context' => null, 'prompt_snippet' => ''];
+        }
+
+        $mentionsStudent = $this->containsAny($lower, ['siswa', 'siswanya', 'murid', 'muridnya', 'anak']);
+        $mentionsTeacher = $this->containsAny($lower, ['guru', 'gurunya', 'ustadz', 'ustadzah', 'ustad', 'tendik', 'staf', 'pak ', 'bapak ', 'bu ', 'ibu ']);
+
+        $asksClass    = $this->containsAny($lower, ['kelas berapa', 'di kelas', 'kelas apa', 'kelas mana', 'rombel', 'jurusan', 'tingkat']);
+        $asksSubject  = $this->containsAny($lower, ['ngajar apa', 'mengajar apa', 'mapel', 'mata pelajaran', 'pelajaran apa', 'ngajar di', 'bidang studi']);
+        $asksPosition = $this->containsAny($lower, ['jabatan', 'tugasnya', 'posisi', 'sebagai apa', 'perannya']);
+        $asksHomeroom = $this->containsAny($lower, ['wali kelas', 'walas']);
+        $asksEdu      = $this->containsAny($lower, ['pendidikan', 'lulusan', 'gelar']);
+        $asksGender   = $this->containsAny($lower, ['cowok', 'cewek', 'laki', 'perempuan', 'jenis kelamin']);
+        $asksDetail   = $asksClass || $asksSubject || $asksPosition || $asksHomeroom || $asksEdu || $asksGender || $this->containsAny($lower, ['semuanya', 'semua', 'detail', 'profilnya', 'infonya', 'tentang dia', 'tentang beliau']);
+
+        // A. Cek pertanyaan lanjutan (Follow-up) dari orang yang barusan dibahas
+        if ($prevContext !== null) {
+            $prevType = $prevContext['type'];
+            $prevItems = $prevContext['items'];
+
+            // Cek apakah penanya mempersempit pilihan dari daftar sebelumnya (cth: "yang Ahmad", "yang pertama", "yang kedua")
+            $narrowed = $prevItems;
+            if (count($prevItems) > 1) {
+                if (preg_match('/\b(?:pertama|kesatu|nomor\s*1|no\s*1)\b/u', $lower)) {
+                    $narrowed = [$prevItems[0]];
+                } elseif (preg_match('/\b(?:kedua|nomor\s*2|no\s*2)\b/u', $lower) && isset($prevItems[1])) {
+                    $narrowed = [$prevItems[1]];
+                } elseif (preg_match('/\b(?:ketiga|nomor\s*3|no\s*3)\b/u', $lower) && isset($prevItems[2])) {
+                    $narrowed = [$prevItems[2]];
+                } else {
+                    $bySubName = [];
+                    foreach ($prevItems as $it) {
+                        $words = array_filter(preg_split('/\s+/', mb_strtolower($it['name'])), fn ($w) => mb_strlen($w) >= 3);
+                        foreach ($words as $w) {
+                            if (preg_match('/\b' . preg_quote($w, '/') . '\b/u', $lower)) {
+                                $bySubName[] = $it;
+                                break;
+                            }
+                        }
+                    }
+                    if (!empty($bySubName) && count($bySubName) < count($prevItems)) {
+                        $narrowed = $bySubName;
+                    }
+                }
+            }
+
+            $isStudentFollowUp = $prevType === 'student' && ($asksClass || $asksGender || $this->containsAny($lower, ['semuanya', 'sebutkan', 'detail', 'kelas', 'yang mana', 'dia']) || count($narrowed) < count($prevItems));
+            $isTeacherFollowUp = $prevType === 'teacher' && ($asksSubject || $asksPosition || $asksHomeroom || $asksEdu || $this->containsAny($lower, ['ngajar', 'mengajar', 'semuanya', 'sebutkan', 'detail', 'beliau', 'dia']) || count($narrowed) < count($prevItems));
+
+            // Pastikan bukan sedang mencari nama BARU yang beda
+            $possibleNewTerm = $this->extractPersonSearchTerm($q);
+            $isAskingNewPerson = $possibleNewTerm !== '' && empty($this->searchPeopleByName($prevItems, $possibleNewTerm));
+
+            if (!$isAskingNewPerson && ($isStudentFollowUp || $isTeacherFollowUp)) {
+                $nextCtx = ['type' => $prevType, 'items' => array_slice($narrowed, 0, 5)];
+                $snippet = $this->buildDirectoryPromptSnippet($prevType, $narrowed);
+
+                if ($prevType === 'student') {
+                    if ($asksGender && count($narrowed) === 1 && $narrowed[0]['gender'] !== '') {
+                        $reply = "{$narrowed[0]['name']} berjenis kelamin {$narrowed[0]['gender']}"
+                            . ($narrowed[0]['class'] !== '' ? " dan berada di kelas {$narrowed[0]['class']}." : '.');
+                    } elseif (count($narrowed) === 1) {
+                        $s = $narrowed[0];
+                        $reply = $s['class'] !== ''
+                            ? "{$s['name']} berada di kelas {$s['class']}" . ($s['major'] !== '' && !str_contains(mb_strtolower($s['class']), mb_strtolower($s['major'])) ? " jurusan {$s['major']}." : '.')
+                            : "{$s['name']} tercatat sebagai siswa {$schoolName}, namun detail kelasnya belum diisi di panel admin.";
+                    } else {
+                        $parts = array_map(fn ($s) => $this->formatStudentDetail($s), array_slice($narrowed, 0, 4));
+                        $reply = 'Ini daftar kelasnya: ' . implode('; ', $parts) . '.';
+                    }
+                } else {
+                    $focus = $asksSubject ? 'subject' : ($asksPosition ? 'position' : ($asksHomeroom ? 'homeroom' : ($asksEdu ? 'education' : 'all')));
+                    if (count($narrowed) === 1) {
+                        $reply = $this->formatTeacherDetail($narrowed[0], $focus);
+                    } else {
+                        $parts = array_map(fn ($t) => $this->formatTeacherDetail($t, $focus), array_slice($narrowed, 0, 3));
+                        $reply = implode(' ', $parts);
+                    }
+                }
+
+                return [
+                    'handled'        => true,
+                    'reply'          => $reply,
+                    'emotion'        => 'happy',
+                    'next_context'   => $nextCtx,
+                    'prompt_snippet' => $snippet,
+                ];
+            }
+        }
+
+        // B. Cek pencarian guru berdasarkan mapel / jabatan (cth: "siapa guru matematika?", "siapa wali kelas X?")
+        if (preg_match('/\b(?:siapa(?:\s+saja)?|ada\s+(?:nggak|gak|ga)?)\s+(?:yang\s+)?(?:jadi\s+)?(?:guru|pengajar|ngajar|mengajar|wali\s+kelas)\s+([a-z0-9\s]{3,40})/u', $lower, $m)) {
+            $topic = trim(preg_replace('/\b(?:di\s+sini|disini|di\s+sekolah|di\s+madrasah|ya|nih|dong|sih)\b.*$/u', '', $m[1]));
+            if ($topic !== '' && !$this->containsAny($topic, ['namanya', 'bernama', 'nama'])) {
+                $byTopic = [];
+                foreach ($teachers as $t) {
+                    $hay = mb_strtolower($t['subject'] . ' ' . $t['position'] . ' ' . $t['homeroom']);
+                    if ($hay !== '' && str_contains($hay, $topic)) {
+                        $byTopic[] = $t;
+                    }
+                }
+                if (!empty($byTopic)) {
+                    $nextCtx = ['type' => 'teacher', 'items' => array_slice($byTopic, 0, 5)];
+                    $names = implode(', ', array_map(fn ($t) => $t['name'], array_slice($byTopic, 0, 4)));
+                    $reply = count($byTopic) === 1
+                        ? "Untuk {$topic}, gurunya adalah " . $this->formatTeacherDetail($byTopic[0], 'all')
+                        : "Untuk {$topic}, tercatat ada {$names}. Mau tahu detail salah satunya?";
+
+                    return [
+                        'handled'        => true,
+                        'reply'          => $reply,
+                        'emotion'        => 'happy',
+                        'next_context'   => $nextCtx,
+                        'prompt_snippet' => $this->buildDirectoryPromptSnippet('teacher', $byTopic),
+                    ];
+                }
+            }
+        }
+
+        // C. Pencarian Siswa / Guru berdasarkan nama
+        $searchTerm = $this->extractPersonSearchTerm($q);
+        $explicitNameAsk = $this->containsAny($lower, ['namanya', 'bernama', 'ada nggak', 'ada gak', 'ada ga', 'apakah ada', 'kenal', 'siapa']);
+
+        if ($searchTerm !== '' && ($mentionsStudent || $mentionsTeacher || $explicitNameAsk || $asksClass || $asksSubject)) {
+            $studentMatches = ($mentionsTeacher && !$mentionsStudent) ? [] : $this->searchPeopleByName($students, $searchTerm);
+            $teacherMatches = ($mentionsStudent && !$mentionsTeacher) ? [] : $this->searchPeopleByName($teachers, $searchTerm);
+
+            // 1. Ditemukan di data siswa
+            if (!empty($studentMatches) && (empty($teacherMatches) || $mentionsStudent || $asksClass)) {
+                $nextCtx = ['type' => 'student', 'items' => array_slice($studentMatches, 0, 5)];
+                $snippet = $this->buildDirectoryPromptSnippet('student', $studentMatches);
+                $count = count($studentMatches);
+
+                if ($asksDetail) {
+                    if ($count === 1) {
+                        $s = $studentMatches[0];
+                        $reply = $s['class'] !== ''
+                            ? "{$s['name']} berada di kelas {$s['class']}" . ($s['major'] !== '' && !str_contains(mb_strtolower($s['class']), mb_strtolower($s['major'])) ? " jurusan {$s['major']}." : '.')
+                            : "{$s['name']} tercatat sebagai siswa {$schoolName}, tapi detail kelasnya belum diisi di panel admin.";
+                    } else {
+                        $parts = array_map(fn ($s) => $this->formatStudentDetail($s), array_slice($studentMatches, 0, 4));
+                        $reply = "Ada {$count} siswa bernama {$searchTerm}: " . implode('; ', $parts) . '.';
+                    }
+                } else {
+                    if ($count === 1) {
+                        $reply = "Ada! Di {$schoolName} ada siswa bernama {$studentMatches[0]['name']}. Mau tahu dia kelas berapa?";
+                    } elseif ($count <= 4) {
+                        $names = implode(', ', array_map(fn ($s) => $s['name'], $studentMatches));
+                        $reply = "Ada {$count} siswa dengan nama {$searchTerm}, yaitu {$names}. Kamu mau cek kelas yang mana, atau aku sebutkan semuanya?";
+                    } else {
+                        $sample = implode(', ', array_map(fn ($s) => $s['name'], array_slice($studentMatches, 0, 3)));
+                        $reply = "Ada {$count} siswa dengan nama {$searchTerm}, di antaranya {$sample}, dan lainnya. Coba sebutkan nama lebih lengkap biar {$botName} cek kelasnya!";
+                    }
+                }
+
+                return [
+                    'handled'        => true,
+                    'reply'          => $reply,
+                    'emotion'        => 'happy',
+                    'next_context'   => $nextCtx,
+                    'prompt_snippet' => $snippet,
+                ];
+            }
+
+            // 2. Ditemukan di data guru
+            if (!empty($teacherMatches)) {
+                $nextCtx = ['type' => 'teacher', 'items' => array_slice($teacherMatches, 0, 5)];
+                $snippet = $this->buildDirectoryPromptSnippet('teacher', $teacherMatches);
+                $count = count($teacherMatches);
+                $focus = $asksSubject ? 'subject' : ($asksPosition ? 'position' : ($asksHomeroom ? 'homeroom' : ($asksEdu ? 'education' : 'all')));
+
+                if ($asksDetail) {
+                    if ($count === 1) {
+                        $reply = $this->formatTeacherDetail($teacherMatches[0], $focus);
+                    } else {
+                        $parts = array_map(fn ($t) => $this->formatTeacherDetail($t, $focus), array_slice($teacherMatches, 0, 3));
+                        $reply = "Ada {$count} guru dengan nama {$searchTerm}: " . implode(' ', $parts);
+                    }
+                } else {
+                    if ($count === 1) {
+                        $reply = "Ada! {$teacherMatches[0]['name']} terdaftar sebagai guru dan tendik di {$schoolName}. Mau tahu beliau mengajar apa atau jabatannya?";
+                    } else {
+                        $names = implode(', ', array_map(fn ($t) => $t['name'], array_slice($teacherMatches, 0, 4)));
+                        $reply = "Ada {$count} guru/tendik dengan nama {$searchTerm}, yaitu {$names}. Mau tahu salah satunya mengajar apa?";
+                    }
+                }
+
+                return [
+                    'handled'        => true,
+                    'reply'          => $reply,
+                    'emotion'        => 'happy',
+                    'next_context'   => $nextCtx,
+                    'prompt_snippet' => $snippet,
+                ];
+            }
+
+            // 3. Penanya jelas bertanya nama siswa/guru tapi tidak ditemukan di database
+            if ($mentionsStudent || $mentionsTeacher || $this->containsAny($lower, ['namanya', 'bernama'])) {
+                $who = $mentionsTeacher ? 'guru atau tendik' : ($mentionsStudent ? 'siswa' : 'siswa maupun guru');
+                return [
+                    'handled'        => true,
+                    'reply'          => "Hmm, di data {$schoolName} belum ditemukan {$who} dengan nama {$searchTerm}. Coba sebutkan nama lengkap atau ejaan lainnya ya!",
+                    'emotion'        => 'thinking',
+                    'next_context'   => null,
+                    'prompt_snippet' => "Pencarian {$who} bernama '{$searchTerm}': TIDAK DITEMUKAN di data madrasah.",
+                ];
+            }
+        }
+
+        return ['handled' => false, 'next_context' => null, 'prompt_snippet' => ''];
+    }
+
+    // =========================================================================
+    // AGENDA & PENGUMUMAN
+    // =========================================================================
 
     private function loadAgendas(array $settings): array
     {
@@ -573,12 +1113,12 @@ class EmaEmuController extends Controller
         $audience = $this->detectTargetAudience($lower);
         $dateInfo = $this->detectQueryDate($lower, $today);
 
-        $asksUniform = $this->containsAny($lower, ['seragam', 'baju', 'pakaian', 'pakai apa', 'kostum', 'dress code']);
+        $asksUniform    = $this->containsAny($lower, ['seragam', 'baju', 'pakaian', 'pakai apa', 'kostum', 'dress code']);
         $asksAgendaList = $this->containsAny($lower, ['acara', 'agenda', 'kegiatan', 'pengumuman', 'jadwal', 'ada apa', 'info terbaru']);
-        $asksWeek = $this->containsAny($lower, ['minggu ini', 'pekan ini']);
-        $asksWhen = $this->containsAny($lower, ['kapan', 'tanggal berapa', 'tgl berapa', 'hari apa sih']);
+        $asksWeek       = $this->containsAny($lower, ['minggu ini', 'pekan ini']);
+        $asksWhen       = $this->containsAny($lower, ['kapan', 'tanggal berapa', 'tgl berapa', 'hari apa sih']);
 
-        // A. Pertanyaan soal Seragam (prioritas: seragam khusus agenda pada tanggal tsb -> baru seragam rutin!)
+        // A. Seragam (prioritas seragam khusus agenda pada tanggal tsb -> seragam rutin)
         if ($asksUniform) {
             $checkDate = $dateInfo ? $dateInfo['date'] : $today->copy();
             $checkLabel = $dateInfo ? $dateInfo['label'] : 'hari ini';
@@ -603,7 +1143,6 @@ class EmaEmuController extends Controller
                 ];
             }
 
-            // Jika user menyebut hari/besok/lusa, cari jadwal rutin seragam di Pengetahuan Tambahan
             if ($dateInfo) {
                 $byDay = $this->searchExtraKnowledge("seragam {$checkDayName}", $d['extraKnowledge'] ?? '', 2);
                 if ($byDay !== null) {
@@ -620,8 +1159,8 @@ class EmaEmuController extends Controller
             }
         }
 
-        // B. Pertanyaan Agenda pada tanggal tertentu (hari ini / besok / lusa / nama hari)
-        if ($dateInfo && ($asksAgendaList || $this->containsAny($lower, ['libur', 'rapat', 'ujian', 'upacara', 'perpisahan']))) {
+        // B. Agenda pada tanggal tertentu
+        if ($dateInfo && ($asksAgendaList || $this->containsAny($lower, ['libur', 'rapat', 'ujian', 'upacara', 'perpisahan', 'masuk']))) {
             $dateStr = $dateInfo['date']->toDateString();
             $dateLabel = $this->formatIndonesianDate($dateInfo['date']);
             $matches = array_values(array_filter(
@@ -646,7 +1185,7 @@ class EmaEmuController extends Controller
             ];
         }
 
-        // C. Pertanyaan Agenda minggu ini atau daftar agenda terdekat
+        // C. Agenda minggu ini
         if ($asksWeek) {
             $endWeekStr = $today->copy()->addDays(6)->toDateString();
             $matches = array_values(array_filter(
@@ -667,7 +1206,7 @@ class EmaEmuController extends Controller
             ];
         }
 
-        // D. Pencarian agenda berdasarkan kata kunci (misal: "kapan perpisahan?", "tanggal rapat", "info classmeeting")
+        // D. Cari agenda berdasarkan kata kunci (cth: "kapan masuk sekolah lagi?", "kapan perpisahan?")
         $genericWords = [
             'apa', 'saja', 'siapa', 'dimana', 'mana', 'kapan', 'berapa', 'bagaimana', 'kenapa',
             'mengapa', 'apakah', 'adalah', 'untuk', 'yang', 'dan', 'atau', 'di', 'ke', 'dari',
@@ -675,7 +1214,7 @@ class EmaEmuController extends Controller
             'halo', 'mau', 'bisa', 'ada', 'tanggal', 'tgl', 'hari', 'bulan', 'tahun', 'besok',
             'lusa', 'acara', 'agenda', 'kegiatan', 'pengumuman', 'jadwal', 'info', 'tahu',
             'madrasah', 'sekolah', 'siswa', 'kelas', 'seragam', 'baju', 'pakaian', 'pakai',
-            'minggu', 'depan', 'sekarang', 'tentang', 'soal', 'nanti',
+            'minggu', 'depan', 'sekarang', 'tentang', 'soal', 'nanti', 'lagi', 'kembali',
         ];
         $qClean = preg_replace('/[^a-z0-9\s]+/u', ' ', $lower);
         $qWords = array_values(array_unique(array_filter(
@@ -712,7 +1251,7 @@ class EmaEmuController extends Controller
             }
         }
 
-        // E. Pertanyaan umum "ada agenda / pengumuman apa?" tanpa menyebut tanggal atau judul
+        // E. Pertanyaan umum "ada agenda / pengumuman apa?"
         if ($asksAgendaList && !$dateInfo && !$asksWhen && empty($qWords)) {
             $filtered = array_values(array_filter($agendas, fn ($a) => $this->audienceMatches($a, $audience)));
             if (!empty($filtered)) {
@@ -730,6 +1269,10 @@ class EmaEmuController extends Controller
 
         return null;
     }
+
+    // =========================================================================
+    // UTILITAS WAKTU, AI PARSER, & FALLBACK LOKAL
+    // =========================================================================
 
     private function formatDayName(Carbon $date): string
     {
@@ -898,7 +1441,7 @@ class EmaEmuController extends Controller
         $lower = trim(mb_strtolower($q));
         $clean = trim(preg_replace('/[^a-z0-9\s]+/u', ' ', $lower));
 
-        // 1. Sapaan waktu (cek apakah cocok atau kebalik dengan jam WIB asli)
+        // 1. Sapaan waktu WIB
         $greeted = null;
         if (preg_match('/\b(?:selamat|met|slmt)\s+(pagi|siang|sore|malam)\b/u', $clean, $m)) {
             $greeted = $m[1];
@@ -914,7 +1457,8 @@ class EmaEmuController extends Controller
                         "Waduh, jam {$t['clock']} WIB kok dibilang {$greeted} sih! Kamu lagi di zona waktu luar negeri atau habis ketiduran nih? Santai, selamat {$t['period']} ya!",
                         "Eh salah alarm kayaknya! Di sini sudah hari {$t['day']} {$t['period']} pukul {$t['clock']} WIB. Selamat {$t['period']}, ada yang bisa {$botName} bantu?",
                     ]),
-                    'emotion' => 'playful',
+                    'emotion'        => 'playful',
+                    'entity_context' => null,
                 ];
             }
 
@@ -923,67 +1467,87 @@ class EmaEmuController extends Controller
                     "Selamat {$t['period']} juga! Sekarang pukul {$t['clock']} WIB. Ada yang mau ditanyain seputar {$d['schoolName']}?",
                     "Selamat {$t['period']}! Senang banget disapa tepat waktu nih. Yuk, mau ngobrol atau tanya info madrasah?",
                 ]),
-                'emotion' => 'happy',
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
 
-        // 2. Cek Agenda, Pengumuman, & Override Seragam Khusus lebih dulu!
+        // 2. Pencarian Siswa & Guru + Obrolan Lanjutan (kelas berapa, ngajar apa, dll.)
+        $dir = $d['directoryResult'] ?? ['handled' => false];
+        if (!empty($dir['handled'])) {
+            return [
+                'reply'          => $dir['reply'],
+                'emotion'        => $dir['emotion'] ?? 'happy',
+                'entity_context' => $dir['next_context'] ?? null,
+            ];
+        }
+
+        // 3. Agenda, Pengumuman, & Override Seragam Khusus
         $agendaHit = $this->handleAgendaOrUniformQuery($q, $d['agendas'] ?? [], $d, $today);
         if ($agendaHit !== null) {
+            $agendaHit['entity_context'] = null;
             return $agendaHit;
         }
 
-        // 3. Pertanyaan jam, hari, dan tanggal real-time WIB
+        // 4. Jam, hari, dan tanggal WIB
         if ($this->containsAny($lower, ['jam berapa', 'pukul berapa'])) {
             return [
-                'reply'   => "Sekarang pukul {$t['clock']} WIB waktu {$t['period']}, hari {$t['day']} tanggal {$t['date']}.",
-                'emotion' => 'happy',
+                'reply'          => "Sekarang pukul {$t['clock']} WIB waktu {$t['period']}, hari {$t['day']} tanggal {$t['date']}.",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['besok hari apa', 'hari apa besok'])) {
             return [
-                'reply'   => "Kalau sekarang hari {$t['day']}, berarti besok hari {$t['tomorrow']} dong! Jangan sampai salah jadwal ya.",
-                'emotion' => 'playful',
+                'reply'          => "Kalau sekarang hari {$t['day']}, berarti besok hari {$t['tomorrow']} dong! Jangan sampai salah jadwal ya.",
+                'emotion'        => 'playful',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['hari apa', 'tanggal berapa'])) {
             return [
-                'reply'   => "Sekarang hari {$t['day']}, tanggal {$t['date']} pukul {$t['clock']} WIB.",
-                'emotion' => 'happy',
+                'reply'          => "Sekarang hari {$t['day']}, tanggal {$t['date']} pukul {$t['clock']} WIB.",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
 
-        // 4. Pengetahuan Tambahan (cocok >= 2 kata kunci)
+        // 5. Pengetahuan Tambahan (cocok >= 2 kata kunci)
         $extraStrong = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 2);
         if ($extraStrong !== null) {
+            $extraStrong['entity_context'] = null;
             return $extraStrong;
         }
 
-        // 5. Data resmi madrasah
+        // 6. Data resmi madrasah
         if (str_contains($lower, 'visi') && $d['vision'] !== '') {
             return [
-                'reply'   => "Visi {$d['schoolName']} adalah: " . preg_replace('/\s+/', ' ', $d['vision']),
-                'emotion' => 'happy',
+                'reply'          => "Visi {$d['schoolName']} adalah: " . preg_replace('/\s+/', ' ', $d['vision']),
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if (str_contains($lower, 'misi') && $d['mission'] !== '') {
             $cleanMission = preg_replace('/(?:^|\s)-\s*/', ' ', $d['mission']);
             $cleanMission = trim(preg_replace('/\s+/', ' ', $cleanMission));
             return [
-                'reply'   => "Misi {$d['schoolName']} di antaranya: {$cleanMission}",
-                'emotion' => 'happy',
+                'reply'          => "Misi {$d['schoolName']} di antaranya: {$cleanMission}",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['sejarah', 'berdiri', 'didirikan']) && $d['history'] !== '') {
             return [
-                'reply'   => preg_replace('/\s+/', ' ', $d['history']),
-                'emotion' => 'neutral',
+                'reply'          => preg_replace('/\s+/', ' ', $d['history']),
+                'emotion'        => 'neutral',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['alamat', 'lokasi', 'di mana', 'dimana']) && $d['address'] !== '') {
             return [
-                'reply'   => "{$d['schoolName']} beralamat di {$d['address']}.",
-                'emotion' => 'happy',
+                'reply'          => "{$d['schoolName']} beralamat di {$d['address']}.",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if (
@@ -999,56 +1563,64 @@ class EmaEmuController extends Controller
             }
             if (!empty($parts)) {
                 return [
-                    'reply'   => "Kamu bisa menghubungi {$d['schoolName']} melalui " . implode(' atau ', $parts) . '.',
-                    'emotion' => 'happy',
+                    'reply'          => "Kamu bisa menghubungi {$d['schoolName']} melalui " . implode(' atau ', $parts) . '.',
+                    'emotion'        => 'happy',
+                    'entity_context' => null,
                 ];
             }
         }
         if ($this->containsAny($lower, ['siswa', 'murid'])) {
             return [
-                'reply'   => "Saat ini jumlah peserta didik di {$d['schoolName']} tercatat sebanyak {$d['studentCount']} siswa.",
-                'emotion' => 'happy',
+                'reply'          => "Saat ini jumlah peserta didik di {$d['schoolName']} tercatat sebanyak {$d['studentCount']} siswa. Kalau mau cek nama siswa tertentu, langsung sebut aja ya!",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['guru', 'tendik'])) {
             return [
-                'reply'   => "Di {$d['schoolName']} terdapat {$d['teacherCount']} guru dan tenaga kependidikan yang siap membimbing siswa.",
-                'emotion' => 'happy',
+                'reply'          => "Di {$d['schoolName']} terdapat {$d['teacherCount']} guru dan tenaga kependidikan. Kamu juga bisa tanya nama guru tertentu beserta mata pelajarannya!",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if (str_contains($lower, 'kepala')) {
             return [
-                'reply'   => "Kepala Madrasah {$d['schoolName']} adalah {$d['headmaster']}.",
-                'emotion' => 'neutral',
+                'reply'          => "Kepala Madrasah {$d['schoolName']} adalah {$d['headmaster']}.",
+                'emotion'        => 'neutral',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['ekskul', 'ekstrakurikuler'])) {
             $list = $d['ekskulNames'] ? " di antaranya {$d['ekskulNames']}" : '';
             return [
-                'reply'   => "Kami memiliki {$d['ekskulCount']} kegiatan ekstrakurikuler{$list}.",
-                'emotion' => 'happy',
+                'reply'          => "Kami memiliki {$d['ekskulCount']} kegiatan ekstrakurikuler{$list}.",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if (str_contains($lower, 'akreditasi')) {
             return [
-                'reply'   => "Alhamdulillah, {$d['schoolName']} telah terakreditasi {$d['accreditation']}.",
-                'emotion' => 'happy',
+                'reply'          => "Alhamdulillah, {$d['schoolName']} telah terakreditasi {$d['accreditation']}.",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['ppdb', 'daftar'])) {
             return [
-                'reply'   => "Untuk pendaftaran siswa baru, silakan klik menu PPDB Online di halaman utama website kami ya!",
-                'emotion' => 'happy',
+                'reply'          => "Untuk pendaftaran siswa baru, silakan klik menu PPDB Online di halaman utama website kami ya!",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
 
-        // 6. Pengetahuan tambahan cocok 1 kata kunci
+        // 7. Pengetahuan tambahan cocok 1 kata kunci
         $extraSingle = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 1);
         if ($extraSingle !== null) {
+            $extraSingle['entity_context'] = null;
             return $extraSingle;
         }
 
-        // 7. Candaan, obrolan santai, & respon pertanyaan ngaco
+        // 8. Candaan & obrolan santai
         if ($this->containsAny($lower, ['budeg', 'tuli', 'gak denger', 'ga denger', 'kurang denger', 'susah banget'])) {
             return [
                 'reply' => $this->pick([
@@ -1158,9 +1730,10 @@ class EmaEmuController extends Controller
         }
         if ($this->containsAny($lower, ['dadah', 'bye', 'sampai jumpa', 'cukup', 'sudah dulu', 'selesai', 'stop', 'diam'])) {
             return [
-                'reply'    => "Siap, makasih sudah ngobrol sama {$botName}! Kapan-kapan panggil lagi ya.",
-                'emotion'  => 'happy',
-                'end_chat' => true,
+                'reply'          => "Siap, makasih sudah ngobrol sama {$botName}! Kapan-kapan panggil lagi ya.",
+                'emotion'        => 'happy',
+                'end_chat'       => true,
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['terima kasih', 'makasih', 'thanks', 'nuhun'])) {
@@ -1172,14 +1745,16 @@ class EmaEmuController extends Controller
         }
         if ($this->containsAny($lower, ['assalam'])) {
             return [
-                'reply'   => "Waalaikumsalam warahmatullahi wabarakatuh! Aku {$botName}, ada yang bisa dibantu {$t['period']} ini?",
-                'emotion' => 'happy',
+                'reply'          => "Waalaikumsalam warahmatullahi wabarakatuh! Aku {$botName}, ada yang bisa dibantu {$t['period']} ini?",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
         if ($this->containsAny($lower, ['halo', 'hai', 'hey', 'siapa kamu', 'siapa nama'])) {
             return [
-                'reply'   => "Halo! Aku {$botName}, maskot AI {$d['schoolName']}. Langsung ngobrol aja, mau tanya agenda besok, seragam, info madrasah, atau bercanda juga boleh!",
-                'emotion' => 'happy',
+                'reply'          => "Halo! Aku {$botName}, maskot AI {$d['schoolName']}. Kamu bisa tanya agenda, seragam, cek nama siswa atau guru, sampai sekadar bercanda!",
+                'emotion'        => 'happy',
+                'entity_context' => null,
             ];
         }
 

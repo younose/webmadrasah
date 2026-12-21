@@ -165,6 +165,8 @@
         let speakSafetyTimer = null;
         let availableVoices = [];
         let chatHistory = [];
+        let entityContext = null;
+
 
         const FOLLOW_UP_MS = 30000; // 30 detik obrolan lanjutan tanpa ulang nama
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
@@ -363,6 +365,7 @@
                         question: cleanQ,
                         persona: currentPersona,
                         history: historyToSend,
+                        entity_context: entityContext,
                     }),
                 });
 
