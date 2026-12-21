@@ -53,22 +53,24 @@ class EmaEmuController extends Controller
             : env('GEMINI_API_KEY');
 
         $schoolData = [
-            'schoolName'    => $schoolName,
-            'headmaster'    => $headmaster,
-            'studentCount'  => $studentCount,
-            'teacherCount'  => $teacherCount,
-            'ekskulCount'   => $ekskulCount,
-            'ekskulNames'   => $ekskulNames,
-            'accreditation' => $accreditation,
-            'vision'        => $vision,
-            'mission'       => $mission,
-            'history'       => $history,
-            'address'       => $address,
-            'phone'         => $phone,
-            'email'         => $email,
+            'schoolName'     => $schoolName,
+            'headmaster'     => $headmaster,
+            'studentCount'   => $studentCount,
+            'teacherCount'   => $teacherCount,
+            'ekskulCount'    => $ekskulCount,
+            'ekskulNames'    => $ekskulNames,
+            'accreditation'  => $accreditation,
+            'vision'         => $vision,
+            'mission'        => $mission,
+            'history'        => $history,
+            'address'        => $address,
+            'phone'          => $phone,
+            'email'          => $email,
+            'extraKnowledge' => $extraKnowledge,
         ];
 
         $apiBusy = false;
+        $modelStatus = [];
 
         // 2. Jika Gemini API Key sudah diisi, pakai otak AI Gemini (dengan cadangan model otomatis)
         if (!empty($apiKey)) {
@@ -92,12 +94,12 @@ class EmaEmuController extends Controller
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [RAMAH], [MIKIR], atau [SEDIH]. "
                 . "Contoh: [SENANG] Halo! Visi madrasah kami adalah...";
 
-            // Model utama + cadangan (timeout 10 detik per model agar aman di shared hosting)
+            // Model utama + cadangan (timeout 12 detik per model agar tetap aman di batas eksekusi PHP hosting)
             $models = ['gemini-4-hydrogen', 'gemini-3.8-flash'];
 
             foreach ($models as $model) {
                 try {
-                    $response = Http::timeout(10)
+                    $response = Http::timeout(12)
                         ->withHeaders([
                             'Content-Type'   => 'application/json',
                             'x-goog-api-key' => $apiKey,
@@ -112,31 +114,41 @@ class EmaEmuController extends Controller
                         if ($rawText !== '') {
                             return response()->json($this->parseEmotion($rawText));
                         }
-                    } elseif (in_array($response->status(), [429, 500, 503], true)) {
-                        $apiBusy = true;
+                        $modelStatus[$model] = 'HTTP 200 (teks kosong)';
+                    } else {
+                        $modelStatus[$model] = 'HTTP ' . $response->status();
+                        if (in_array($response->status(), [429, 500, 503], true)) {
+                            $apiBusy = true;
+                        }
                     }
                 } catch (\Throwable $e) {
                     $apiBusy = true;
+                    $modelStatus[$model] = 'ERROR/TIMEOUT';
                 }
             }
+        } else {
+            $modelStatus['api_key'] = 'KOSONG';
         }
 
-        // 3. Fallback Lokal (tetap menjawab data utama madrasah saat AI sibuk atau key belum diisi)
+        // 3. Fallback Lokal (sekarang ikut membaca Pengetahuan Tambahan)
         $local = $this->localAnswer($question, $botName, $schoolData);
         if ($local !== null) {
+            $local['model_status'] = $modelStatus;
             return response()->json($local);
         }
 
         if ($apiBusy) {
             return response()->json([
-                'reply'   => "Maaf ya, server AI {$botName} lagi padat antrean sebentar nih. Coba ulangi pertanyaanmu beberapa detik lagi, atau tanya dulu seputar visi, misi, sejarah, alamat, siswa, guru, atau ekskul!",
-                'emotion' => 'sad',
+                'reply'        => "Maaf ya, server AI {$botName} lagi padat antrean sebentar nih. Coba ulangi pertanyaanmu beberapa detik lagi, atau tanya dulu seputar visi, misi, sejarah, alamat, siswa, guru, ekskul, atau info tambahan madrasah!",
+                'emotion'      => 'sad',
+                'model_status' => $modelStatus,
             ]);
         }
 
         return response()->json([
-            'reply'   => "Maaf, aku {$botName} belum paham pertanyaan itu. Coba tanyakan tentang visi, misi, sejarah, alamat, jumlah siswa, guru, ekskul, kepala madrasah, atau akreditasi ya!",
-            'emotion' => 'sad',
+            'reply'        => "Maaf, aku {$botName} belum paham pertanyaan itu. Coba tanyakan tentang visi, misi, sejarah, alamat, jumlah siswa, guru, ekskul, kepala madrasah, atau akreditasi ya!",
+            'emotion'      => 'sad',
+            'model_status' => $modelStatus,
         ]);
     }
 
@@ -181,9 +193,78 @@ class EmaEmuController extends Controller
         return ['reply' => $cleanText, 'emotion' => $emotion];
     }
 
+    private function searchExtraKnowledge(string $q, string $extraKnowledge, int $minMatch = 1): ?array
+    {
+        if (trim($extraKnowledge) === '') {
+            return null;
+        }
+
+        $stopWords = [
+            'apa', 'saja', 'siapa', 'dimana', 'mana', 'kapan', 'berapa', 'bagaimana', 'kenapa',
+            'mengapa', 'apakah', 'adalah', 'ialah', 'untuk', 'yang', 'dan', 'atau', 'di', 'ke',
+            'dari', 'pada', 'dengan', 'ini', 'itu', 'ya', 'yah', 'nih', 'dong', 'kak', 'bro',
+            'ema', 'emu', 'hai', 'halo', 'tolong', 'tanya', 'mau', 'bisa', 'ada', 'sampai',
+            'hingga', 'hari', 'jika', 'kalau', 'akan', 'sudah', 'belum', 'tidak', 'bukan',
+            'juga', 'aja', 'sih', 'nya', 'kita', 'kami', 'saya', 'aku', 'kamu', 'sekolah',
+            'madrasah', 'tentang', 'soal', 'info', 'tahu',
+        ];
+
+        $qClean = preg_replace('/[^a-z0-9\s]+/', ' ', mb_strtolower($q));
+        $qWords = array_values(array_unique(array_filter(
+            preg_split('/\s+/', trim($qClean)),
+            fn ($w) => mb_strlen($w) >= 3 && !in_array($w, $stopWords, true)
+        )));
+
+        if (empty($qWords)) {
+            return null;
+        }
+
+        // Pecah per baris atau kalimat agar yang dijawab cuma info yang relevan
+        $chunks = preg_split('/[\r\n]+|(?<=[.!?])\s+/', trim($extraKnowledge));
+        $bestChunk = null;
+        $bestScore = 0;
+
+        foreach ($chunks as $chunk) {
+            $chunk = trim($chunk);
+            if ($chunk === '') {
+                continue;
+            }
+
+            $chunkClean = preg_replace('/[^a-z0-9\s]+/', ' ', mb_strtolower($chunk));
+            $chunkWords = array_unique(array_filter(preg_split('/\s+/', trim($chunkClean))));
+            $score = 0;
+
+            foreach ($qWords as $w) {
+                if (in_array($w, $chunkWords, true) || (mb_strlen($w) >= 4 && str_contains($chunkClean, $w))) {
+                    $score++;
+                }
+            }
+
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestChunk = $chunk;
+            }
+        }
+
+        if ($bestChunk !== null && $bestScore >= $minMatch) {
+            return [
+                'reply'   => $bestChunk,
+                'emotion' => 'happy',
+            ];
+        }
+
+        return null;
+    }
+
     private function localAnswer(string $q, string $botName, array $d): ?array
     {
         $lower = mb_strtolower($q);
+
+        // Prioritaskan Pengetahuan Tambahan jika cocok >= 2 kata kunci (misal: seragam + senin + selasa)
+        $extraStrong = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 2);
+        if ($extraStrong !== null) {
+            return $extraStrong;
+        }
 
         if (str_contains($lower, 'visi')) {
             if ($d['vision'] !== '') {
@@ -278,6 +359,13 @@ class EmaEmuController extends Controller
                 'emotion' => 'happy',
             ];
         }
+
+        // Jika cocok 1 kata kunci saja di Pengetahuan Tambahan (misal: "seragam apa?")
+        $extraSingle = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 1);
+        if ($extraSingle !== null) {
+            return $extraSingle;
+        }
+
         if (str_contains($lower, 'halo') || str_contains($lower, 'hai') || str_contains($lower, 'assalam') || str_contains($lower, 'siapa')) {
             return [
                 'reply'   => "Halo! Aku {$botName}, asisten pintar {$d['schoolName']}. Kamu bisa tanya tentang visi, misi, sejarah, jumlah siswa, guru, ekskul, akreditasi, atau PPDB.",
