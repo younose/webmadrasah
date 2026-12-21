@@ -373,6 +373,7 @@
                 const reply = data.reply || 'Maaf, aku belum bisa menjawab itu.';
                 const emotion = data.emotion || 'happy';
                 endChatAfterSpeak = !!data.end_chat;
+                entityContext = data.entity_context || null;
 
                 chatHistory.push({ role: 'bot', text: reply });
                 if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
