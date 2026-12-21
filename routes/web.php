@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\EmaEmuController;
 use App\Http\Controllers\AdminController;
 use Illuminate\Support\Facades\Route;
 
@@ -20,6 +21,10 @@ Route::get('/kelulusan/skl/{nisn}', [HomeController::class, 'downloadSkl'])->nam
 // Sudut Literasi Publik
 Route::get('/literasi', [HomeController::class, 'showLiteracy'])->name('literacy.index');
 Route::get('/literasi/{slug}', [HomeController::class, 'showLiteracyDetail'])->name('literacy.show');
+
+// Maskot AI Madrasah (EMA & EMU)
+Route::get('/ema-emu', [EmaEmuController::class, 'index'])->name('ema-emu.index');
+Route::post('/ema-emu/ask', [EmaEmuController::class, 'ask'])->name('ema-emu.ask');
 
 
 // Autentikasi Admin & Staf
