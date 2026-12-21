@@ -69,25 +69,42 @@ class EmaEmuController extends Controller
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [RAMAH], [MIKIR], atau [SEDIH]. "
                 . "Contoh: [SENANG] Halo! Visi madrasah kami adalah...";
 
-            try {
-                $response = Http::timeout(15)->post(
-                    "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={$apiKey}",
-                    [
-                        'contents' => [
-                            ['parts' => [['text' => $systemPrompt . "\n\nPertanyaan: " . $question]]]
-                        ]
-                    ]
-                );
+                        try {
+                $response = Http::timeout(20)
+                    ->withHeaders([
+                        'Content-Type'   => 'application/json',
+                        'x-goog-api-key' => $apiKey,
+                    ])
+                    ->post('https://generativelanguage.googleapis.com/v1beta/interactions', [
+                        'model' => 'gemini-4-hydrogen',
+                        'input' => $systemPrompt . "\n\nPertanyaan: " . $question,
+                    ]);
 
                 if ($response->successful()) {
-                    $rawText = $response->json('candidates.0.content.parts.0.text', '');
-                    if ($rawText) {
+                    $json = $response->json();
+                    $rawText = '';
+
+                    // Ambil teks dari format response Interactions API
+                    if (!empty($json['outputs']) && is_array($json['outputs'])) {
+                        foreach ($json['outputs'] as $out) {
+                            if (!empty($out['text'])) {
+                                $rawText .= $out['text'];
+                            } elseif (!empty($out['parts'][0]['text'])) {
+                                $rawText .= $out['parts'][0]['text'];
+                            }
+                        }
+                    } elseif (!empty($json['candidates'][0]['content']['parts'][0]['text'])) {
+                        $rawText = $json['candidates'][0]['content']['parts'][0]['text'];
+                    }
+
+                    if (trim($rawText) !== '') {
                         return response()->json($this->parseEmotion($rawText));
                     }
                 }
             } catch (\Throwable $e) {
                 // Lanjut ke fallback lokal jika koneksi gagal
             }
+
         }
                 // 3. Fallback Lokal (Tetap jalan walaupun belum pasang API Key)
         return response()->json($this->localAnswer($question, $botName, [
