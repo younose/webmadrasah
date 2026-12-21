@@ -27,6 +27,7 @@
                     'settings'         => ['label' => 'Profil & Pengaturan', 'icon' => 'fa-gear'],
                     'ppdb'             => ['label' => 'PPDB (Siswa Baru)', 'icon' => 'fa-user-plus'],
                     'graduation'       => ['label' => 'Kelulusan & SKL', 'icon' => 'fa-graduation-cap'],
+                    'literacy'         => ['label' => 'Sudut Literasi', 'icon' => 'fa-book-open-reader'],
                     'students'         => ['label' => 'Peserta Didik', 'icon' => 'fa-user-graduate'],
                     'teachers'         => ['label' => 'Guru & Tendik', 'icon' => 'fa-chalkboard-user'],
                     'accreditation'    => ['label' => 'Sertifikat Akreditasi', 'icon' => 'fa-award'],
@@ -164,6 +165,100 @@
             </form>
         </div>
         @endif
+
+                @if($tab === 'literacy' && in_array('literacy', $permissions))
+        <div class="space-y-6">
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <h2 class="text-xl font-bold mb-1">Tulis Karya Baru (Sudut Literasi)</h2>
+                <p class="text-sm text-slate-500 mb-4">Karya yang dipublikasikan akan tampil di halaman <a href="{{ route('literacy.index') }}" target="_blank" class="text-emerald-700 underline font-semibold">/literasi</a>.</p>
+                <form action="{{ route('admin.literacy.store') }}" method="POST" enctype="multipart/form-data" class="space-y-4">
+                    @csrf
+                    <div class="grid md:grid-cols-2 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Judul Karya *</label>
+                            <input type="text" name="title" required placeholder="cth: Senja di Halaman Madrasah" class="w-full border rounded-lg px-3 py-2">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Kategori *</label>
+                            <select name="category" required class="w-full border rounded-lg px-3 py-2">
+                                <option value="Puisi">Puisi</option>
+                                <option value="Cerpen">Cerpen</option>
+                                <option value="Artikel">Artikel</option>
+                                <option value="Esai">Esai</option>
+                                <option value="Resensi Buku">Resensi Buku</option>
+                                <option value="Karya Lainnya">Karya Lainnya</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="grid md:grid-cols-3 gap-4">
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Nama Penulis *</label>
+                            <input type="text" name="author_name" required value="{{ auth()->user()->name }}" class="w-full border rounded-lg px-3 py-2">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Status / Kelas Penulis *</label>
+                            <input type="text" name="author_role" required placeholder="cth: Siswa XI-1 / Guru Bahasa" class="w-full border rounded-lg px-3 py-2">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium mb-1">Gambar Sampul (Opsional)</label>
+                            <input type="file" name="cover_image" accept="image/*" class="w-full border rounded-lg px-3 py-1.5 text-sm">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-1">Isi Karya *</label>
+                        <textarea name="content" rows="8" required placeholder="Tulis puisi, cerpen, atau artikel di sini..." class="w-full border rounded-lg px-3 py-2"></textarea>
+                    </div>
+                    <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-6 py-2.5 rounded-xl">
+                        <i class="fa-solid fa-paper-plane mr-1"></i> Publikasikan Karya
+                    </button>
+                </form>
+            </div>
+
+            <div class="bg-white rounded-2xl shadow-sm p-6">
+                <h3 class="font-bold text-lg mb-4">Daftar Karya Terpublikasi ({{ count($literacies) }})</h3>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-sm text-left">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-600">
+                                <th class="p-3">Judul & Kategori</th>
+                                <th class="p-3">Penulis</th>
+                                <th class="p-3">Tanggal</th>
+                                <th class="p-3 text-right">Aksi</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y">
+                            @forelse($literacies as $l)
+                                <tr>
+                                    <td class="p-3">
+                                        <a href="{{ route('literacy.show', $l['slug']) }}" target="_blank" class="font-semibold text-emerald-700 hover:underline">{{ $l['title'] }}</a>
+                                        <div><span class="text-xs px-2 py-0.5 bg-slate-100 rounded">{{ $l['category'] }}</span></div>
+                                    </td>
+                                    <td class="p-3">
+                                        <div class="font-medium">{{ $l['author_name'] }}</div>
+                                        <div class="text-xs text-slate-400">{{ $l['author_role'] }}</div>
+                                    </td>
+                                    <td class="p-3 text-xs text-slate-500">{{ $l['created_at'] ?? '-' }}</td>
+                                    <td class="p-3 text-right">
+                                        @if($isSuperAdmin || ($l['author_id'] ?? null) === auth()->id())
+                                            <form action="{{ route('admin.literacy.destroy', $l['id']) }}" method="POST" onsubmit="return confirm('Hapus karya ini?')">
+                                                @csrf @method('DELETE')
+                                                <button class="text-red-600 hover:underline text-xs">Hapus</button>
+                                            </form>
+                                        @else
+                                            <span class="text-xs text-slate-400">-</span>
+                                        @endif
+                                    </td>
+                                </tr>
+                            @empty
+                                <tr><td colspan="4" class="p-4 text-center text-slate-400">Belum ada karya literasi.</td></tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+        @endif
+
                         @if($tab === 'graduation' && in_array('graduation', $permissions))
         <div class="space-y-6">
             <div class="bg-white rounded-2xl shadow-sm p-6">
@@ -793,7 +888,7 @@
                     <div>
                         <label class="block text-sm font-semibold mb-2">Hak Akses Menu:</label>
                         <div class="grid grid-cols-2 md:grid-cols-4 gap-2 text-sm">
-                            @foreach(['ppdb' => 'PPDB (Siswa Baru)', 'graduation' => 'Kelulusan & SKL', 'students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
+                            @foreach(['ppdb' => 'PPDB (Siswa Baru)', 'graduation' => 'Kelulusan & SKL', 'literacy' => 'Sudut Literasi', 'students' => 'Peserta Didik', 'teachers' => 'Guru & Tendik', 'accreditation' => 'Akreditasi', 'extracurriculars' => 'Ekstrakurikuler', 'posts' => 'Berita', 'galleries' => 'Galeri', 'apps' => 'Portal Aplikasi', 'settings' => 'Profil Web'] as $modKey => $modLabel)
                                 <label class="flex items-center gap-2 p-2 border rounded-lg cursor-pointer hover:bg-slate-50">
                                     <input type="checkbox" name="permissions[]" value="{{ $modKey }}" class="rounded text-emerald-600">
                                     <span>{{ $modLabel }}</span>

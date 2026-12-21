@@ -29,6 +29,7 @@
                 <a href="#portal" class="hover:text-emerald-700">Portal Aplikasi</a>
                 <a href="#profil" class="hover:text-emerald-700">Profil & Sejarah</a>
                 <a href="#berita" class="hover:text-emerald-700">Berita</a>
+                <a href="{{ route('literacy.index') }}" class="hover:text-emerald-700">Sudut Literasi</a>
                 <a href="#galeri" class="hover:text-emerald-700">Galeri</a>
                 <a href="#kontak" class="hover:text-emerald-700">Kontak</a>
                 <a href="{{ route('ppdb.show') }}" class="text-emerald-700 font-bold hover:underline">PPDB Online</a>
@@ -51,6 +52,7 @@
             <a href="#portal" class="block py-1">Portal Aplikasi</a>
             <a href="#profil" class="block py-1">Profil & Sejarah</a>
             <a href="#berita" class="block py-1">Berita</a>
+            <a href="{{ route('literacy.index') }}" class="block py-1">Sudut Literasi</a>
             <a href="#galeri" class="block py-1">Galeri</a>
             <a href="#kontak" class="block py-1">Kontak</a>
             <a href="{{ route('ppdb.show') }}" class="block py-1 text-emerald-700 font-bold">PPDB Online</a>
