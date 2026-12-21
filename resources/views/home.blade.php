@@ -35,10 +35,6 @@
             @if(!empty($settings['graduation_open_at']))
                 <a href="{{ route('graduation.show') }}" class="text-amber-600 font-bold hover:underline">Kelulusan</a>
             @endif
-
-                <a href="{{ route('graduation.show') }}" class="text-amber-700 font-bold hover:underline">Kelulusan</a>
-
-
                 <a href="{{ route('login') }}" class="bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 rounded-xl text-xs font-semibold">
                     <i class="fa-solid fa-lock mr-1"></i> Admin
                 </a>
@@ -57,6 +53,11 @@
             <a href="#berita" class="block py-1">Berita</a>
             <a href="#galeri" class="block py-1">Galeri</a>
             <a href="#kontak" class="block py-1">Kontak</a>
+            <a href="{{ route('ppdb.show') }}" class="block py-1 text-emerald-700 font-bold">PPDB Online</a>
+        @if(!empty($settings['graduation_open_at']))
+                <a href="{{ route('graduation.show') }}" class="block py-1 text-amber-600 font-bold">Kelulusan</a>
+        @endif
+
             <a href="{{ route('login') }}" class="inline-block bg-emerald-700 text-white px-4 py-2 rounded-lg text-xs font-semibold mt-2">Login Admin</a>
         </div>
     </nav>
@@ -162,7 +163,17 @@
             @foreach($apps as $app)
                 <a href="{{ $app->url }}" target="_blank" class="bg-white rounded-2xl p-6 shadow-sm border border-slate-100 hover:border-emerald-400 hover:shadow-md transition flex items-start gap-4">
                     <div class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl flex-shrink-0">
-                        <i class="{{ $app->icon ?: 'fa-solid fa-globe' }}"></i>
+                        @php $appDomain = parse_url($app->url, PHP_URL_HOST); @endphp
+@if($appDomain)
+    <img src="https://www.google.com/s2/favicons?domain={{ $appDomain }}&sz=128"
+         alt="{{ $app->name }}"
+         class="w-7 h-7 object-contain rounded"
+         onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
+    <i class="{{ $app->icon ?: 'fa-solid fa-globe' }} text-xl" style="display:none;"></i>
+@else
+    <i class="{{ $app->icon ?: 'fa-solid fa-globe' }} text-xl"></i>
+@endif
+
                     </div>
                     <div>
                         <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">{{ $app->badge }}</span>
