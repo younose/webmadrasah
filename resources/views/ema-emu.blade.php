@@ -100,7 +100,7 @@
             </p>
         </div>
 
-        <!-- Strip Agenda Hari Ini / Besok / Terdekat (langsung terlihat di layar kiosk) -->
+        <!-- Strip Agenda Hari Ini / Besok / Terdekat -->
         @if(!empty($kioskAgendas))
             <div class="mt-6 max-w-3xl w-full px-2">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -135,7 +135,7 @@
                 <span id="standbyLabel">Aktifkan Mic</span>
             </button>
 
-            <!-- Toggle Mode Bebas (tanpa perlu ucap Hai Ema/Emu) -->
+            <!-- Toggle Mode Bebas -->
             <button id="btnDirect" onclick="toggleDirectMode()" title="Kalau aktif, semua ucapan langsung dijawab tanpa panggil nama" class="w-full sm:w-auto px-3.5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0">
                 <i class="fa-solid fa-comments"></i>
                 <span id="directLabel">Mode Bebas: OFF</span>
@@ -158,21 +158,23 @@
         let recognition = null;
         let isSpeaking = false;
         let isRequestInFlight = false;
+        let isMicPaused = false;
         let activeUntil = 0;
         let ignoreMicUntil = 0;
+        let lastBotReply = '';
+        let lastSpeakEndAt = 0;
         let endChatAfterSpeak = false;
         let restartTimer = null;
+        let startGuardTimer = null;
         let speakSafetyTimer = null;
         let availableVoices = [];
         let chatHistory = [];
         let entityContext = null;
 
-
-        const FOLLOW_UP_MS = 30000; // 30 detik obrolan lanjutan tanpa ulang nama
+        const FOLLOW_UP_MS = 30000;
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
         const askUrl = "{{ route('ema-emu.ask') }}";
 
-        // Variasi ejaan Chrome Speech Recognition (biar EMU lebih peka)
         const GREET_PART = '(?:hai|hay|hey|hei|hi|halo|hallo|helo|eh|oi|oy|woy|ayo|ay|ah|hayo)';
         const EMU_PART   = '(?:emu|emo|emuh|emoo|emuu|imu|imuh|e\\s*mu|e\\s*mo|m\\s*u|amu|em\\s*u|em\\s*o|ey\\s*mu|ay\\s*mu|ilmu|emoe|mu)';
         const EMA_PART   = '(?:ema|emma|emah|emaa|ima|imah|e\\s*ma|m\\s*a|em\\s*a|a\\s*ma|hema)';
@@ -195,6 +197,77 @@
 
         function setStatus(text) {
             document.getElementById('statusText').textContent = text;
+        }
+
+        // Format teks khusus untuk dibacakan speaker (layar tetap tampil apa adanya, misal "10-1")
+        function formatTextForSpeech(text) {
+            const gradeMap = {
+                '10': 'sepuluh',
+                '11': 'sebelas',
+                '12': 'dua belas',
+                'x': 'sepuluh',
+                'xi': 'sebelas',
+                'xii': 'dua belas',
+            };
+
+            return String(text || '')
+                // "kelas 10-1" / "kelas XII-2" / "kelas 10-A" -> "kelas sepuluh 1" (dibaca: kelas sepuluh satu)
+                .replace(/\b(kelas|rombel)\s+(10|11|12|xii|xi|x)\s*[-–\/]\s*([a-z0-9]+)\b/gi, (_, prefix, grade, sub) => {
+                    const spokenGrade = gradeMap[grade.toLowerCase()] || grade;
+                    return `${prefix} ${spokenGrade} ${sub}`;
+                })
+                // "10-1", "11-2", "12-3" berdiri sendiri (1 digit/huruf saja biar tidak ganggu rentang tanggal)
+                .replace(/(^|[^\d-])(10|11|12)\s*[-–]\s*([1-9]|[a-z])\b(?![\d-])/gi, (_, lead, grade, sub) => {
+                    const spokenGrade = gradeMap[grade.toLowerCase()] || grade;
+                    return `${lead}${spokenGrade} ${sub}`;
+                })
+                // "Kelas XII" / "Kelas XI" / "Kelas X" -> "Kelas dua belas" dst (hindari dibaca "eks")
+                .replace(/\b(kelas|rombel)\s+(xii|xi|x)\b/gi, (_, prefix, grade) => {
+                    return `${prefix} ${gradeMap[grade.toLowerCase()] || grade}`;
+                })
+                // Singkatan "s/d" -> "sampai dengan"
+                .replace(/\bs\/d\b/gi, 'sampai dengan');
+        }
+
+        // Pengaman anti-gema (hanya memblokir pantulan kalimat panjang milik bot tepat setelah bicara)
+        function isLikelyEcho(transcript) {
+            if (!lastBotReply || (Date.now() - lastSpeakEndAt) > 2600) return false;
+            const norm = (s) => s.toLowerCase().replace(/[^a-z0-9\s]+/g, ' ').replace(/\s+/g, ' ').trim();
+            const tWords = norm(transcript).split(' ').filter(Boolean);
+            if (tWords.length < 5) return false;
+
+            const bSet = new Set(norm(lastBotReply).split(' ').filter(Boolean));
+            let hit = 0;
+            for (const w of tWords) {
+                if (bSet.has(w)) hit++;
+            }
+            return (hit / tWords.length) >= 0.75;
+        }
+
+        // Hentikan mic total & buang buffer audio saat bot mikir/bicara agar tidak mendengar suaranya sendiri
+        function pauseMic() {
+            isMicPaused = true;
+            if (restartTimer) {
+                clearTimeout(restartTimer);
+                restartTimer = null;
+            }
+            if (recognition) {
+                try { recognition.abort(); } catch (e) {}
+            }
+        }
+
+        // Nyalakan kembali mic setelah speaker selesai + jeda anti-gema
+        function resumeMic(delayMs = 1000) {
+            if (!isStandby) return;
+            if (restartTimer) clearTimeout(restartTimer);
+            restartTimer = setTimeout(() => {
+                restartTimer = null;
+                if (!isStandby || isSpeaking || isRequestInFlight) return;
+                isMicPaused = false;
+                if (recognition) {
+                    try { recognition.start(); } catch (e) {}
+                }
+            }, delayMs);
         }
 
         function setPersona(p) {
@@ -345,6 +418,7 @@
 
             isRequestInFlight = true;
             endChatAfterSpeak = false;
+            pauseMic(); // Matikan mic selama proses berpikir & menjawab
             document.getElementById('userHeard').textContent = 'Kamu: "' + cleanQ + '"';
             setStatus('Sedang berpikir...');
             setExpression('thinking');
@@ -404,22 +478,30 @@
         }
 
         function speak(text, endEmotion = 'happy') {
+            if (startGuardTimer) clearTimeout(startGuardTimer);
             if (speakSafetyTimer) clearTimeout(speakSafetyTimer);
+
+            pauseMic(); // Pastikan mic benar-benar off sebelum suara keluar
+            lastBotReply = text;
 
             if (!('speechSynthesis' in window)) {
                 isSpeaking = false;
+                lastSpeakEndAt = Date.now();
                 if (endChatAfterSpeak) activeUntil = 0;
                 else activeUntil = Date.now() + FOLLOW_UP_MS;
                 setExpression(endEmotion);
                 updateIdleStatus();
+                resumeMic(600);
                 return;
             }
 
+            const spokenText = formatTextForSpeech(text);
             window.speechSynthesis.cancel();
-            const utter = new SpeechSynthesisUtterance(text);
+
+            const utter = new SpeechSynthesisUtterance(spokenText);
             utter.lang = 'id-ID';
             utter.rate = 1.02;
-            utter.pitch = currentPersona === 'ema' ? 1.18 : 0.8;
+            utter.pitch = currentPersona === 'ema' ? 1.18 : 0.82;
 
             const chosenVoice = pickVoice(currentPersona);
             if (chosenVoice) utter.voice = chosenVoice;
@@ -428,9 +510,13 @@
             const finishSpeaking = () => {
                 if (finished) return;
                 finished = true;
+                if (startGuardTimer) clearTimeout(startGuardTimer);
                 if (speakSafetyTimer) clearTimeout(speakSafetyTimer);
+
                 isSpeaking = false;
-                ignoreMicUntil = Date.now() + 650;
+                lastSpeakEndAt = Date.now();
+                ignoreMicUntil = Date.now() + 1050;
+
                 if (endChatAfterSpeak) {
                     activeUntil = 0;
                     endChatAfterSpeak = false;
@@ -439,12 +525,18 @@
                 }
                 setExpression(endEmotion);
                 updateIdleStatus();
+                resumeMic(1000); // Baru buka mic lagi 1 detik setelah suara benar-benar selesai
             };
 
             utter.onstart = () => {
+                if (startGuardTimer) clearTimeout(startGuardTimer);
                 isSpeaking = true;
                 setStatus('Sedang berbicara...');
                 setExpression('talking');
+
+                // Pengaman durasi longgar agar suara panjang tidak terpotong di tengah jalan
+                const estimatedMs = Math.min(Math.max(spokenText.length * 145, 5000), 35000);
+                speakSafetyTimer = setTimeout(finishSpeaking, estimatedMs);
             };
             utter.onend = finishSpeaking;
             utter.onerror = finishSpeaking;
@@ -453,9 +545,12 @@
             setExpression('talking');
             window.speechSynthesis.speak(utter);
 
-            // Pengaman agar status tidak macet bila browser tidak memicu onend TTS
-            const estimatedMs = Math.min(Math.max(text.length * 100, 3500), 20000);
-            speakSafetyTimer = setTimeout(finishSpeaking, estimatedMs);
+            // Jika browser gagal memicu onstart dalam 2,5 detik (bug TTS tertentu), tetap lanjutkan
+            startGuardTimer = setTimeout(() => {
+                if (!window.speechSynthesis.speaking && !finished) {
+                    finishSpeaking();
+                }
+            }, 2500);
         }
 
         function toggleDirectMode() {
@@ -488,10 +583,11 @@
 
             if (isStandby) {
                 isStandby = false;
+                isMicPaused = false;
                 activeUntil = 0;
                 if (restartTimer) clearTimeout(restartTimer);
                 if (recognition) {
-                    try { recognition.stop(); } catch (e) {}
+                    try { recognition.abort(); } catch (e) {}
                 }
                 label.textContent = 'Aktifkan Mic';
                 btn.classList.remove('bg-rose-500', 'hover:bg-rose-400', 'text-white');
@@ -502,6 +598,7 @@
             }
 
             isStandby = true;
+            isMicPaused = false;
             label.textContent = 'Matikan Mic (Aktif)';
             btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400', 'text-slate-950');
             btn.classList.add('bg-rose-500', 'hover:bg-rose-400', 'text-white');
@@ -514,7 +611,7 @@
             recognition.maxAlternatives = 3;
 
             recognition.onresult = (event) => {
-                if (isSpeaking || isRequestInFlight || Date.now() < ignoreMicUntil) return;
+                if (isMicPaused || isSpeaking || isRequestInFlight || Date.now() < ignoreMicUntil) return;
 
                 const result = event.results[event.results.length - 1];
                 const interimText = (result[0]?.transcript || '').trim();
@@ -536,6 +633,11 @@
                         bestTranscript = alt;
                         break;
                     }
+                }
+
+                // Abaikan jika ini pantulan suara bot sendiri
+                if (!detected && isLikelyEcho(bestTranscript)) {
+                    return;
                 }
 
                 if (detected) {
@@ -575,13 +677,14 @@
             };
 
             recognition.onend = () => {
-                if (!isStandby) return;
+                // Jangan auto-restart kalau mic memang sengaja dipause saat bot mikir/bicara
+                if (!isStandby || isMicPaused || isSpeaking || isRequestInFlight) return;
                 if (restartTimer) clearTimeout(restartTimer);
                 restartTimer = setTimeout(() => {
-                    if (isStandby) {
+                    if (isStandby && !isMicPaused && !isSpeaking && !isRequestInFlight) {
                         try { recognition.start(); } catch (e) {}
                     }
-                }, 250);
+                }, 300);
             };
 
             try { recognition.start(); } catch (e) {}
