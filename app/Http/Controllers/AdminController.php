@@ -121,6 +121,7 @@ class AdminController extends Controller
             'school_name', 'tagline', 'default_theme', 'address', 'phone', 'email',
             'stat_students', 'stat_teachers', 'stat_accred', 'stat_ekskul',
             'vision', 'mission', 'history', 'maps_embed',
+            'gemini_api_key', 'ema_emu_knowledge',
             'headmaster_name', 'headmaster_nip', 'headmaster_quote'
         ];
 

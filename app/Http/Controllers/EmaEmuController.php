@@ -27,38 +27,47 @@ class EmaEmuController extends Controller
         $persona  = $request->input('persona', 'ema');
         $botName  = $persona === 'emu' ? 'EMU' : 'EMA';
 
-        // 1. Kumpulkan data asli madrasah secara real-time
+                // 1. Kumpulkan data asli madrasah secara real-time
         $settings = Setting::pluck('value', 'key')->toArray();
         $students = json_decode($settings['data_students'] ?? '[]', true) ?: [];
         $teachers = json_decode($settings['data_teachers'] ?? '[]', true) ?: [];
         $ekskuls  = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
 
-        $schoolName    = $settings['school_name'] ?? 'MAS Mambaul Ulum';
-        $studentCount  = count($students);
-        $teacherCount  = count($teachers);
-        $ekskulCount   = count($ekskuls);
-        $ekskulNames   = implode(', ', array_filter(array_column($ekskuls, 'name')));
-        $headmaster    = $settings['headmaster_name'] ?? 'Kepala Madrasah';
-        $accreditation = $settings['accreditation_grade'] ?? 'A';
+        $schoolName     = $settings['school_name'] ?? 'MAS Mambaul Ulum';
+        $studentCount   = count($students);
+        $teacherCount   = count($teachers);
+        $ekskulCount    = count($ekskuls);
+        $ekskulNames    = implode(', ', array_filter(array_column($ekskuls, 'name')));
+        $headmaster     = $settings['headmaster_name'] ?? 'Kepala Madrasah';
+        $accreditation  = $settings['accreditation_grade'] ?? 'A';
+        $vision         = $settings['vision'] ?? '-';
+        $mission        = $settings['mission'] ?? '-';
+        $history        = $settings['history'] ?? '-';
+        $address        = $settings['address'] ?? '-';
+        $phone          = $settings['phone'] ?? '-';
         $extraKnowledge = $settings['ema_emu_knowledge'] ?? '';
 
-        $apiKey = !empty($settings['gemini_api_key']) ? $settings['gemini_api_key'] : env('GEMINI_API_KEY');
+        $apiKey = !empty($settings['gemini_api_key']) ? trim($settings['gemini_api_key']) : env('GEMINI_API_KEY');
 
-
-        // 2. Jika Gemini API Key sudah diisi di .env, pakai otak AI Gemini
+        // 2. Jika Gemini API Key sudah diisi, pakai otak AI Gemini
         if (!empty($apiKey)) {
             $systemPrompt = "Kamu adalah {$botName}, maskot robot AI resmi milik {$schoolName}. "
-                . "Jawab pertanyaan dengan bahasa Indonesia yang ramah, singkat (maksimal 2-3 kalimat agar enak didengar saat dibacakan suara), dan sopan.\n"
+                . "Gaya bicaramu ramah, hangat, luwes seperti teman bicara yang cerdas (tidak kaku), dan singkat (maksimal 2-3 kalimat agar enak didengar saat dibacakan suara).\n"
                 . "Data resmi madrasah saat ini:\n"
                 . "- Nama Madrasah: {$schoolName}\n"
                 . "- Kepala Madrasah: {$headmaster}\n"
                 . "- Jumlah Peserta Didik: {$studentCount} siswa\n"
                 . "- Jumlah Guru & Tendik: {$teacherCount} orang\n"
                 . "- Akreditasi: {$accreditation}\n"
-                . "- Jumlah Ekstrakurikuler: {$ekskulCount} ({$ekskulNames})\n"
+                . "- Ekstrakurikuler ({$ekskulCount}): {$ekskulNames}\n"
+                . "- Visi: {$vision}\n"
+                . "- Misi: {$mission}\n"
+                . "- Sejarah: {$history}\n"
+                . "- Alamat: {$address}\n"
+                . "- Kontak/WA: {$phone}\n"
                 . ($extraKnowledge ? "- Info Tambahan: {$extraKnowledge}\n" : "")
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [RAMAH], [MIKIR], atau [SEDIH]. "
-                . "Contoh: [SENANG] Halo! Saat ini ada {$studentCount} siswa di {$schoolName}.";
+                . "Contoh: [SENANG] Halo! Visi madrasah kami adalah...";
 
             try {
                 $response = Http::timeout(15)->post(
@@ -77,11 +86,10 @@ class EmaEmuController extends Controller
                     }
                 }
             } catch (\Throwable $e) {
-                // Jika API gagal, lanjut ke jawaban otomatis lokal di bawah
+                // Lanjut ke fallback lokal jika koneksi gagal
             }
         }
-
-        // 3. Fallback Lokal (Tetap jalan walaupun belum pasang API Key)
+                // 3. Fallback Lokal (Tetap jalan walaupun belum pasang API Key)
         return response()->json($this->localAnswer($question, $botName, [
             'schoolName'    => $schoolName,
             'headmaster'    => $headmaster,
@@ -92,6 +100,8 @@ class EmaEmuController extends Controller
             'accreditation' => $accreditation,
         ]));
     }
+
+
 
     private function parseEmotion(string $text): array
     {
