@@ -167,9 +167,10 @@
                     <div class="w-12 h-12 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center text-xl flex-shrink-0">
                         @php $appDomain = parse_url($app->url, PHP_URL_HOST); @endphp
 @if($appDomain)
-    <img src="https://www.google.com/s2/favicons?domain={{ $appDomain }}&sz=128"
+        <img src="https://www.google.com/s2/favicons?domain={{ $appDomain }}&sz=128"
          alt="{{ $app->name }}"
          class="w-7 h-7 object-contain rounded"
+         onload="if(this.naturalWidth <= 16){this.style.display='none'; this.nextElementSibling.style.display='inline-block';}"
          onerror="this.style.display='none'; this.nextElementSibling.style.display='inline-block';">
     <i class="{{ $app->icon ?: 'fa-solid fa-globe' }} text-xl" style="display:none;"></i>
 @else
