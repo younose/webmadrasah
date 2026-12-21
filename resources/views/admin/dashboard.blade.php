@@ -159,6 +159,21 @@
                     </div>
                 </div>
 
+                <div class="md:col-span-2 pt-4 border-t border-slate-200">
+    <h3 class="font-bold text-slate-800 mb-3"><i class="fa-solid fa-robot text-emerald-600 mr-1"></i> Pengaturan AI Maskot (EMA & EMU)</h3>
+    <div class="space-y-3">
+        <div>
+            <label class="block text-sm font-medium mb-1">Gemini API Key</label>
+            <input type="password" name="gemini_api_key" value="{{ $settings['gemini_api_key'] ?? '' }}" placeholder="Tempel API Key dari Google AI Studio (AIza...)" class="w-full border rounded-lg px-3 py-2 text-sm">
+        </div>
+        <div>
+            <label class="block text-sm font-medium mb-1">Pengetahuan Tambahan EMA & EMU (Opsional)</label>
+            <textarea name="ema_emu_knowledge" rows="3" placeholder="cth: Jam masuk pukul 07.00 WIB, seragam hari Senin putih abu-abu, alamat di Margoyoso..." class="w-full border rounded-lg px-3 py-2 text-sm">{{ $settings['ema_emu_knowledge'] ?? '' }}</textarea>
+        </div>
+    </div>
+</div>
+
+
                 <button type="submit" class="bg-emerald-700 hover:bg-emerald-800 text-white font-semibold px-6 py-2.5 rounded-xl">
                     <i class="fa-solid fa-save mr-1"></i> Simpan Pengaturan
                 </button>

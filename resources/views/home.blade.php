@@ -450,5 +450,17 @@
         }
 
     </script>
+
+        <!-- Tombol Melayang Maskot AI (EMA & EMU) -->
+    <a href="{{ route('ema-emu.index') }}"
+       class="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-500 text-white px-4 py-3 rounded-full shadow-lg shadow-emerald-900/30 transition hover:scale-105 group">
+        <span class="relative flex h-3 w-3">
+            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-200 opacity-75"></span>
+            <span class="relative inline-flex rounded-full h-3 w-3 bg-white"></span>
+        </span>
+        <i class="fa-solid fa-robot text-lg"></i>
+        <span class="text-xs sm:text-sm font-bold">Tanya EMA / EMU</span>
+    </a>
+
 </body>
 </html>

@@ -42,7 +42,8 @@ class EmaEmuController extends Controller
         $accreditation = $settings['accreditation_grade'] ?? 'A';
         $extraKnowledge = $settings['ema_emu_knowledge'] ?? '';
 
-        $apiKey = env('GEMINI_API_KEY');
+        $apiKey = !empty($settings['gemini_api_key']) ? $settings['gemini_api_key'] : env('GEMINI_API_KEY');
+
 
         // 2. Jika Gemini API Key sudah diisi di .env, pakai otak AI Gemini
         if (!empty($apiKey)) {
