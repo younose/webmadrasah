@@ -69,7 +69,7 @@ class EmaEmuController extends Controller
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [RAMAH], [MIKIR], atau [SEDIH]. "
                 . "Contoh: [SENANG] Halo! Visi madrasah kami adalah...";
 
-                        try {
+                          try {
                 $response = Http::timeout(20)
                     ->withHeaders([
                         'Content-Type'   => 'application/json',
@@ -84,7 +84,6 @@ class EmaEmuController extends Controller
                     $json = $response->json();
                     $rawText = '';
 
-                    // Ambil teks dari format response Interactions API
                     if (!empty($json['outputs']) && is_array($json['outputs'])) {
                         foreach ($json['outputs'] as $out) {
                             if (!empty($out['text'])) {
@@ -100,12 +99,34 @@ class EmaEmuController extends Controller
                     if (trim($rawText) !== '') {
                         return response()->json($this->parseEmotion($rawText));
                     }
-                }
-            } catch (\Throwable $e) {
-                // Lanjut ke fallback lokal jika koneksi gagal
-            }
 
+                    $safeBody = str_replace($apiKey, '***', $response->body());
+                    return response()->json([
+                        'reply'   => '[DEBUG 200 JSON] ' . substr($safeBody, 0, 300),
+                        'emotion' => 'thinking',
+                    ]);
+                }
+
+                $safeBody = str_replace($apiKey, '***', $response->body());
+                return response()->json([
+                    'reply'   => '[DEBUG HTTP ' . $response->status() . '] ' . substr($safeBody, 0, 300),
+                    'emotion' => 'sad',
+                ]);
+            } catch (\Throwable $e) {
+                $safeMsg = str_replace($apiKey, '***', $e->getMessage());
+                return response()->json([
+                    'reply'   => '[DEBUG ERR] ' . $safeMsg,
+                    'emotion' => 'sad',
+                ]);
+            }
+        } else {
+            return response()->json([
+                'reply'   => '[DEBUG] API Key masih kosong / belum tersimpan di database.',
+                'emotion' => 'sad',
+            ]);
         }
+
+        
                 // 3. Fallback Lokal (Tetap jalan walaupun belum pasang API Key)
         return response()->json($this->localAnswer($question, $botName, [
             'schoolName'    => $schoolName,
