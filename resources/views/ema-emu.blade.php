@@ -8,7 +8,6 @@
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <style>
-        /* Animasi kedip mata natural */
         @keyframes blink {
             0%, 92%, 100% { transform: scaleY(1); }
             96% { transform: scaleY(0.08); }
@@ -17,7 +16,6 @@
             transform-origin: center;
             animation: blink 4.2s infinite;
         }
-        /* Animasi mulut saat berbicara */
         @keyframes talkMouth {
             0%, 100% { height: 14px; border-radius: 999px; }
             50% { height: 42px; border-radius: 20px 20px 40px 40px; }
@@ -25,7 +23,6 @@
         .mouth-talking {
             animation: talkMouth 0.22s infinite ease-in-out;
         }
-        /* Animasi gelombang saat mendengarkan */
         @keyframes pulseRing {
             0% { transform: scale(0.95); opacity: 0.7; }
             100% { transform: scale(1.25); opacity: 0; }
@@ -35,7 +32,7 @@
         }
     </style>
 </head>
-<body id="bodyBg" class="bg-slate-950 text-white min-h-screen flex flex-col justify-between overflow-hidden select-none transition-colors duration-500">
+<body id="bodyBg" class="bg-slate-950 text-white min-h-screen flex flex-col justify-between overflow-x-hidden select-none transition-colors duration-500">
 
     <!-- Top Bar -->
     <header class="px-5 py-4 flex items-center justify-between border-b border-white/10 bg-black/20 backdrop-blur">
@@ -60,7 +57,7 @@
                 </button>
             </div>
 
-            <!-- Tombol Fullscreen (buat Monitor Kiosk) -->
+            <!-- Fullscreen Kiosk -->
             <button onclick="toggleFullscreen()" title="Layar Penuh (Monitor Kiosk)" class="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs transition">
                 <i class="fa-solid fa-expand"></i>
             </button>
@@ -71,25 +68,20 @@
         </div>
     </header>
 
-    <!-- Area Wajah Robot (Monitor Utama) -->
-    <main class="flex-1 flex flex-col items-center justify-center px-4 py-6 relative">
+    <!-- Area Wajah Robot -->
+    <main class="flex-1 flex flex-col items-center justify-center px-4 py-5 relative">
 
-        <!-- Bingkai Wajah -->
         <div class="relative flex flex-col items-center justify-center">
-            <!-- Efek cincin saat mendengarkan -->
             <div id="listenRing" class="hidden absolute inset-0 -m-6 rounded-[3.5rem] border-4 border-emerald-400 listening-ring pointer-events-none"></div>
 
-            <div id="faceBox" class="w-72 h-56 sm:w-96 sm:h-72 bg-slate-900 rounded-[3rem] border-4 border-emerald-400/50 shadow-[0_0_60px_rgba(16,185,129,0.25)] flex flex-col items-center justify-center gap-8 relative transition-all duration-300">
-
+            <div id="faceBox" class="w-64 h-52 sm:w-96 sm:h-72 bg-slate-900 rounded-[3rem] border-4 border-emerald-400/50 shadow-[0_0_60px_rgba(16,185,129,0.25)] flex flex-col items-center justify-center gap-8 relative transition-all duration-300">
                 <!-- Mata Kiri & Kanan -->
                 <div class="flex items-center justify-center gap-12 sm:gap-16">
-                    <!-- Mata Kiri -->
-                    <div id="eyeLeft" class="eye-blink w-14 h-16 sm:w-16 sm:h-20 bg-emerald-400 rounded-full shadow-[0_0_25px_#34d399] transition-all duration-300 relative">
-                        <div class="w-4 h-4 bg-white/80 rounded-full absolute top-3 right-3"></div>
+                    <div id="eyeLeft" class="eye-blink w-12 h-14 sm:w-16 sm:h-20 bg-emerald-400 rounded-full shadow-[0_0_25px_#34d399] transition-all duration-300 relative">
+                        <div class="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-white/80 rounded-full absolute top-3 right-3"></div>
                     </div>
-                    <!-- Mata Kanan -->
-                    <div id="eyeRight" class="eye-blink w-14 h-16 sm:w-16 sm:h-20 bg-emerald-400 rounded-full shadow-[0_0_25px_#34d399] transition-all duration-300 relative">
-                        <div class="w-4 h-4 bg-white/80 rounded-full absolute top-3 right-3"></div>
+                    <div id="eyeRight" class="eye-blink w-12 h-14 sm:w-16 sm:h-20 bg-emerald-400 rounded-full shadow-[0_0_25px_#34d399] transition-all duration-300 relative">
+                        <div class="w-3.5 h-3.5 sm:w-4 sm:h-4 bg-white/80 rounded-full absolute top-3 right-3"></div>
                     </div>
                 </div>
 
@@ -100,27 +92,58 @@
             </div>
         </div>
 
-        <!-- Balon Teks / Subtitle Jawaban -->
-        <div class="mt-8 max-w-2xl w-full text-center px-4 min-h-[88px] flex flex-col items-center justify-center">
-            <p id="userHeard" class="text-xs text-slate-400 italic mb-1 h-4"></p>
+        <!-- Balon Teks / Subtitle -->
+        <div class="mt-7 max-w-2xl w-full text-center px-4 min-h-[96px] flex flex-col items-center justify-center">
+            <p id="userHeard" class="text-xs text-slate-400 italic mb-1 min-h-[16px]"></p>
             <p id="botReply" class="text-base sm:text-xl font-semibold text-slate-100 leading-relaxed">
-                Halo! Ucapkan <span class="text-emerald-400 font-bold">"Hai Ema"</span> atau <span class="text-cyan-400 font-bold">"Hai Emu"</span> untuk mulai bertanya.
+                Halo! Ucapkan <span class="text-emerald-400 font-bold">"Hai Ema"</span> / <span class="text-cyan-400 font-bold">"Hai Emu"</span> sekali lalu lanjut ngobrol — atau nyalakan <span class="text-amber-400 font-bold">Mode Bebas</span> biar langsung dijawab tanpa panggil nama!
             </p>
         </div>
+
+        <!-- Strip Agenda Hari Ini / Besok / Terdekat (langsung terlihat di layar kiosk) -->
+        @if(!empty($kioskAgendas))
+            <div class="mt-6 max-w-3xl w-full px-2">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    @foreach($kioskAgendas as $ag)
+                        <div class="bg-white/5 border border-white/10 rounded-xl px-3.5 py-2.5 flex items-start gap-3">
+                            <span class="shrink-0 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full {{ $ag['badge'] === 'Hari Ini' ? 'bg-amber-400/20 text-amber-300 border border-amber-400/30' : ($ag['badge'] === 'Besok' ? 'bg-cyan-400/20 text-cyan-300 border border-cyan-400/30' : 'bg-emerald-400/20 text-emerald-300 border border-emerald-400/30') }}">
+                                {{ $ag['badge'] }}
+                            </span>
+                            <div class="text-left min-w-0">
+                                <p class="text-xs font-bold text-white truncate">{{ $ag['title'] }}
+                                    @if($ag['target'] !== 'Semua')
+                                        <span class="text-slate-400 font-normal">({{ $ag['target'] }})</span>
+                                    @endif
+                                </p>
+                                <p class="text-[11px] text-slate-300 truncate">
+                                    {{ $ag['date_label'] }}{{ $ag['time'] !== '' ? ' · ' . $ag['time'] : '' }}{{ $ag['uniform'] !== '' ? ' · Seragam: ' . $ag['uniform'] : '' }}
+                                </p>
+                            </div>
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
     </main>
 
-    <!-- Kontrol Bawah (Mic & Ketik Manual) -->
+    <!-- Kontrol Bawah -->
     <footer class="px-4 py-4 border-t border-white/10 bg-black/30 backdrop-blur">
-        <div class="max-w-2xl mx-auto flex flex-col sm:flex-row items-center gap-3">
-            <!-- Tombol Standby Wake Word -->
+        <div class="max-w-3xl mx-auto flex flex-col sm:flex-row items-center gap-2.5">
+            <!-- Tombol Mic -->
             <button id="btnStandby" onclick="toggleStandby()" class="w-full sm:w-auto px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition shrink-0">
                 <i class="fa-solid fa-microphone"></i>
-                <span id="standbyLabel">Aktifkan Suara ("Hai Ema/Emu")</span>
+                <span id="standbyLabel">Aktifkan Mic</span>
             </button>
 
-            <!-- Input Teks (Alternatif kalau gak pakai Mic) -->
+            <!-- Toggle Mode Bebas (tanpa perlu ucap Hai Ema/Emu) -->
+            <button id="btnDirect" onclick="toggleDirectMode()" title="Kalau aktif, semua ucapan langsung dijawab tanpa panggil nama" class="w-full sm:w-auto px-3.5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0">
+                <i class="fa-solid fa-comments"></i>
+                <span id="directLabel">Mode Bebas: OFF</span>
+            </button>
+
+            <!-- Input Teks -->
             <form onsubmit="submitText(event)" class="flex-1 w-full flex gap-2">
-                <input id="textInput" type="text" placeholder="Atau ketik pertanyaan di sini (cth: ada berapa siswa?)..." class="flex-1 bg-white/10 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400">
+                <input id="textInput" type="text" placeholder="Atau ketik pesan / pertanyaan di sini..." class="flex-1 bg-white/10 border border-white/15 rounded-xl px-4 py-2.5 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-emerald-400">
                 <button type="submit" class="px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-bold transition">
                     <i class="fa-solid fa-paper-plane"></i>
                 </button>
@@ -129,21 +152,56 @@
     </footer>
 
     <script>
-        let currentPersona = 'ema'; // 'ema' (cewek) atau 'emu' (cowok)
+        let currentPersona = 'ema';
         let isStandby = false;
+        let directMode = false;
         let recognition = null;
         let isSpeaking = false;
+        let isRequestInFlight = false;
+        let activeUntil = 0;
+        let ignoreMicUntil = 0;
+        let endChatAfterSpeak = false;
+        let restartTimer = null;
+        let speakSafetyTimer = null;
+        let availableVoices = [];
+        let chatHistory = [];
 
+        const FOLLOW_UP_MS = 30000; // 30 detik obrolan lanjutan tanpa ulang nama
         const csrfToken = document.querySelector('meta[name="csrf-token"]').content;
         const askUrl = "{{ route('ema-emu.ask') }}";
 
-        // 1. Ganti Persona EMA (Emerald/Pink) <-> EMU (Cyan/Blue)
+        // Variasi ejaan Chrome Speech Recognition (biar EMU lebih peka)
+        const GREET_PART = '(?:hai|hay|hey|hei|hi|halo|hallo|helo|eh|oi|oy|woy|ayo|ay|ah|hayo)';
+        const EMU_PART   = '(?:emu|emo|emuh|emoo|emuu|imu|imuh|e\\s*mu|e\\s*mo|m\\s*u|amu|em\\s*u|em\\s*o|ey\\s*mu|ay\\s*mu|ilmu|emoe|mu)';
+        const EMA_PART   = '(?:ema|emma|emah|emaa|ima|imah|e\\s*ma|m\\s*a|em\\s*a|a\\s*ma|hema)';
+
+        const wakeRegex     = new RegExp('(?:^|\\s)' + GREET_PART + '\\s+(' + EMU_PART + '|' + EMA_PART + ')\\b[\\s,]*(.*)$', 'i');
+        const startEmuRegex = new RegExp('^(?:emu|emo|emuh|imu|e\\s*mu|e\\s*mo)\\b[\\s,]*(.*)$', 'i');
+        const startEmaRegex = new RegExp('^(?:ema|emma|emah|e\\s*ma)\\b[\\s,]*(.*)$', 'i');
+        const endNameRegex  = new RegExp('^(.+?)\\s+(' + EMU_PART + '|' + EMA_PART + ')$', 'i');
+        const isEmuWord     = new RegExp('^' + EMU_PART + '$', 'i');
+
+        function loadVoices() {
+            if ('speechSynthesis' in window) {
+                availableVoices = window.speechSynthesis.getVoices() || [];
+            }
+        }
+        loadVoices();
+        if ('speechSynthesis' in window && 'onvoiceschanged' in window.speechSynthesis) {
+            window.speechSynthesis.onvoiceschanged = loadVoices;
+        }
+
+        function setStatus(text) {
+            document.getElementById('statusText').textContent = text;
+        }
+
         function setPersona(p) {
             currentPersona = p;
             const isEma = (p === 'ema');
             const colorClass = isEma ? 'bg-emerald-400' : 'bg-cyan-400';
             const shadowStyle = isEma ? '0 0 25px #34d399' : '0 0 25px #22d3ee';
             const borderClass = isEma ? 'border-emerald-400/50' : 'border-cyan-400/50';
+            const ringBorder  = isEma ? 'border-emerald-400' : 'border-cyan-400';
 
             document.getElementById('headerBotName').textContent = isEma ? 'EMA' : 'EMU';
             document.getElementById('headerBotName').className = isEma ? 'text-emerald-400' : 'text-cyan-400';
@@ -162,19 +220,26 @@
                 el.style.boxShadow = shadowStyle;
             });
 
+            const dot = document.getElementById('statusDot');
+            dot.classList.remove('bg-emerald-400', 'bg-cyan-400');
+            dot.classList.add(colorClass);
+            dot.style.boxShadow = isEma ? '0 0 12px #34d399' : '0 0 12px #22d3ee';
+
             const faceBox = document.getElementById('faceBox');
             faceBox.classList.remove('border-emerald-400/50', 'border-cyan-400/50');
             faceBox.classList.add(borderClass);
+
+            const ring = document.getElementById('listenRing');
+            ring.classList.remove('border-emerald-400', 'border-cyan-400');
+            ring.classList.add(ringBorder);
         }
 
-        // 2. Kontrol Ekspresi Wajah
         function setExpression(state) {
             const eyeL = document.getElementById('eyeLeft');
             const eyeR = document.getElementById('eyeRight');
             const mouth = document.getElementById('mouth');
             const ring = document.getElementById('listenRing');
 
-            // Reset
             eyeL.style.transform = '';
             eyeR.style.transform = '';
             eyeL.style.borderRadius = '9999px';
@@ -183,6 +248,7 @@
             mouth.style.height = '12px';
             mouth.style.width = '80px';
             mouth.style.borderRadius = '9999px';
+            mouth.style.transform = '';
             ring.classList.add('hidden');
 
             if (state === 'listening') {
@@ -201,6 +267,13 @@
                 mouth.style.width = '90px';
                 mouth.style.height = '28px';
                 mouth.style.borderRadius = '10px 10px 60px 60px';
+            } else if (state === 'playful') {
+                eyeL.style.transform = 'scaleY(0.16)';
+                eyeR.style.transform = 'scale(1.1)';
+                mouth.style.width = '78px';
+                mouth.style.height = '22px';
+                mouth.style.borderRadius = '10px 10px 60px 60px';
+                mouth.style.transform = 'rotate(-4deg)';
             } else if (state === 'sad') {
                 eyeL.style.transform = 'rotate(-12deg) scaleY(0.75)';
                 eyeR.style.transform = 'rotate(12deg) scaleY(0.75)';
@@ -212,12 +285,71 @@
             }
         }
 
-        // 3. Kirim Pertanyaan ke Backend Laravel
+        function detectWakeWord(raw) {
+            const clean = raw.toLowerCase().replace(/[.,!?;:"'()]+/g, ' ').replace(/\s+/g, ' ').trim();
+            if (!clean) return null;
+
+            let m = clean.match(wakeRegex);
+            if (m) {
+                const name = m[1].trim();
+                return { persona: isEmuWord.test(name) ? 'emu' : 'ema', query: (m[2] || '').trim() };
+            }
+
+            m = clean.match(startEmuRegex);
+            if (m) return { persona: 'emu', query: (m[1] || '').trim() };
+
+            m = clean.match(startEmaRegex);
+            if (m) return { persona: 'ema', query: (m[1] || '').trim() };
+
+            m = clean.match(endNameRegex);
+            if (m) {
+                const candidate = m[2].trim();
+                if (/^(?:emu|emo|emuh|imu|e\s*mu|e\s*mo|ema|emma|emah|e\s*ma)$/i.test(candidate)) {
+                    return { persona: isEmuWord.test(candidate) ? 'emu' : 'ema', query: (m[1] || '').trim() };
+                }
+            }
+
+            return null;
+        }
+
+        function updateIdleStatus() {
+            if (isSpeaking || isRequestInFlight) return;
+            if (!isStandby) {
+                setStatus('Mikrofon dimatikan. Aktifkan mic atau ketik pesan.');
+                return;
+            }
+            if (directMode) {
+                setStatus('Mode Bebas aktif — langsung ngomong tanpa panggil nama!');
+                return;
+            }
+            const remaining = Math.ceil((activeUntil - Date.now()) / 1000);
+            if (remaining > 0) {
+                setStatus(`Obrolan aktif (${remaining} dtk) — lanjut tanya tanpa ulang nama!`);
+            } else {
+                setStatus('Standby: Ucapkan "Hai Ema" / "Hai Emu" atau aktifkan Mode Bebas...');
+                setExpression('neutral');
+            }
+        }
+
+        setInterval(() => {
+            if (isStandby && !isSpeaking && !isRequestInFlight && !directMode) {
+                updateIdleStatus();
+            }
+        }, 1000);
+
         async function askBot(question) {
-            if (!question.trim()) return;
-            document.getElementById('userHeard').textContent = 'Kamu: "' + question + '"';
-            document.getElementById('statusText').textContent = 'Sedang berpikir...';
+            const cleanQ = question.trim();
+            if (!cleanQ || isRequestInFlight) return;
+
+            isRequestInFlight = true;
+            endChatAfterSpeak = false;
+            document.getElementById('userHeard').textContent = 'Kamu: "' + cleanQ + '"';
+            setStatus('Sedang berpikir...');
             setExpression('thinking');
+
+            const historyToSend = chatHistory.slice(-6);
+            chatHistory.push({ role: 'user', text: cleanQ });
+            if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
 
             try {
                 const res = await fetch(askUrl, {
@@ -227,47 +359,119 @@
                         'X-CSRF-TOKEN': csrfToken,
                         'Accept': 'application/json',
                     },
-                    body: JSON.stringify({ question, persona: currentPersona }),
+                    body: JSON.stringify({
+                        question: cleanQ,
+                        persona: currentPersona,
+                        history: historyToSend,
+                    }),
                 });
 
                 const data = await res.json();
                 const reply = data.reply || 'Maaf, aku belum bisa menjawab itu.';
                 const emotion = data.emotion || 'happy';
+                endChatAfterSpeak = !!data.end_chat;
+
+                chatHistory.push({ role: 'bot', text: reply });
+                if (chatHistory.length > 8) chatHistory = chatHistory.slice(-8);
 
                 document.getElementById('botReply').textContent = reply;
+                isRequestInFlight = false;
+                setStatus('Menjawab...');
                 speak(reply, emotion);
             } catch (err) {
+                isRequestInFlight = false;
                 document.getElementById('botReply').textContent = 'Koneksi terganggu, coba ulangi lagi ya.';
-                setExpression('sad');
+                setStatus('Koneksi terganggu.');
+                speak('Koneksi terganggu, coba ulangi lagi ya.', 'sad');
             }
         }
 
-        // 4. Text-to-Speech (Suara EMA & EMU)
+        function pickVoice(persona) {
+            const idVoices = availableVoices.filter(v => (v.lang || '').toLowerCase().startsWith('id'));
+            if (!idVoices.length) return null;
+
+            if (persona === 'emu') {
+                return idVoices.find(v => /ardi|male|pria|cowok|dimas/i.test(v.name) && !/gadis|female|wanita/i.test(v.name))
+                    || idVoices[1]
+                    || idVoices[0];
+            }
+            return idVoices.find(v => /gadis|female|wanita|cewek/i.test(v.name))
+                || idVoices[0];
+        }
+
         function speak(text, endEmotion = 'happy') {
+            if (speakSafetyTimer) clearTimeout(speakSafetyTimer);
+
             if (!('speechSynthesis' in window)) {
+                isSpeaking = false;
+                if (endChatAfterSpeak) activeUntil = 0;
+                else activeUntil = Date.now() + FOLLOW_UP_MS;
                 setExpression(endEmotion);
+                updateIdleStatus();
                 return;
             }
+
             window.speechSynthesis.cancel();
             const utter = new SpeechSynthesisUtterance(text);
             utter.lang = 'id-ID';
-            utter.rate = 1.0;
-            utter.pitch = currentPersona === 'ema' ? 1.25 : 0.82; // EMA lebih tinggi, EMU lebih berat
+            utter.rate = 1.02;
+            utter.pitch = currentPersona === 'ema' ? 1.18 : 0.8;
+
+            const chosenVoice = pickVoice(currentPersona);
+            if (chosenVoice) utter.voice = chosenVoice;
+
+            let finished = false;
+            const finishSpeaking = () => {
+                if (finished) return;
+                finished = true;
+                if (speakSafetyTimer) clearTimeout(speakSafetyTimer);
+                isSpeaking = false;
+                ignoreMicUntil = Date.now() + 650;
+                if (endChatAfterSpeak) {
+                    activeUntil = 0;
+                    endChatAfterSpeak = false;
+                } else {
+                    activeUntil = Date.now() + FOLLOW_UP_MS;
+                }
+                setExpression(endEmotion);
+                updateIdleStatus();
+            };
 
             utter.onstart = () => {
                 isSpeaking = true;
-                document.getElementById('statusText').textContent = 'Sedang berbicara...';
+                setStatus('Sedang berbicara...');
                 setExpression('talking');
             };
-            utter.onend = () => {
-                isSpeaking = false;
-                document.getElementById('statusText').textContent = isStandby ? 'Standby: Ucapkan "Hai Ema" atau "Hai Emu"' : 'Siap mendengarkan...';
-                setExpression(endEmotion);
-            };
+            utter.onend = finishSpeaking;
+            utter.onerror = finishSpeaking;
+
+            isSpeaking = true;
+            setExpression('talking');
             window.speechSynthesis.speak(utter);
+
+            // Pengaman agar status tidak macet bila browser tidak memicu onend TTS
+            const estimatedMs = Math.min(Math.max(text.length * 100, 3500), 20000);
+            speakSafetyTimer = setTimeout(finishSpeaking, estimatedMs);
         }
 
-        // 5. Speech Recognition (Trigger Suara "Hai Ema" / "Hai Emu")
+        function toggleDirectMode() {
+            directMode = !directMode;
+            const btn = document.getElementById('btnDirect');
+            const label = document.getElementById('directLabel');
+
+            if (directMode) {
+                label.textContent = 'Mode Bebas: ON';
+                btn.classList.remove('bg-white/10', 'hover:bg-white/20', 'text-slate-200');
+                btn.classList.add('bg-amber-400', 'hover:bg-amber-300', 'text-slate-950');
+                if (!isStandby) toggleStandby();
+            } else {
+                label.textContent = 'Mode Bebas: OFF';
+                btn.classList.remove('bg-amber-400', 'hover:bg-amber-300', 'text-slate-950');
+                btn.classList.add('bg-white/10', 'hover:bg-white/20', 'text-slate-200');
+            }
+            updateIdleStatus();
+        }
+
         function toggleStandby() {
             const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
             if (!SpeechRec) {
@@ -275,61 +479,108 @@
                 return;
             }
 
+            const btn = document.getElementById('btnStandby');
+            const label = document.getElementById('standbyLabel');
+
             if (isStandby) {
                 isStandby = false;
-                if (recognition) recognition.stop();
-                document.getElementById('standbyLabel').textContent = 'Aktifkan Suara ("Hai Ema/Emu")';
-                document.getElementById('btnStandby').classList.replace('bg-rose-500', 'bg-emerald-500');
-                document.getElementById('statusText').textContent = 'Mikrofon dimatikan.';
+                activeUntil = 0;
+                if (restartTimer) clearTimeout(restartTimer);
+                if (recognition) {
+                    try { recognition.stop(); } catch (e) {}
+                }
+                label.textContent = 'Aktifkan Mic';
+                btn.classList.remove('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+                btn.classList.add('bg-emerald-500', 'hover:bg-emerald-400', 'text-slate-950');
+                setStatus('Mikrofon dimatikan.');
                 setExpression('neutral');
                 return;
             }
 
             isStandby = true;
-            document.getElementById('standbyLabel').textContent = 'Matikan Mikrofon (Aktif)';
-            document.getElementById('btnStandby').classList.replace('bg-emerald-500', 'bg-rose-500');
-            document.getElementById('statusText').textContent = 'Standby: Ucapkan "Hai Ema" atau "Hai Emu"...';
+            label.textContent = 'Matikan Mic (Aktif)';
+            btn.classList.remove('bg-emerald-500', 'hover:bg-emerald-400', 'text-slate-950');
+            btn.classList.add('bg-rose-500', 'hover:bg-rose-400', 'text-white');
+            updateIdleStatus();
 
             recognition = new SpeechRec();
             recognition.lang = 'id-ID';
             recognition.continuous = true;
-            recognition.interimResults = false;
+            recognition.interimResults = true;
+            recognition.maxAlternatives = 3;
 
             recognition.onresult = (event) => {
-                if (isSpeaking) return;
-                const transcript = event.results[event.results.length - 1][0].transcript.trim();
-                const lower = transcript.toLowerCase();
+                if (isSpeaking || isRequestInFlight || Date.now() < ignoreMicUntil) return;
 
-                // Deteksi kata pemicu (Wake Word)
-                const triggerMatch = lower.match(/(hai|halo|hey|hei)\s+(ema|emma|emu)/i);
-                if (triggerMatch) {
-                    const calledName = triggerMatch[2].toLowerCase();
-                    if (calledName === 'emu') setPersona('emu');
-                    else setPersona('ema');
+                const result = event.results[event.results.length - 1];
+                const interimText = (result[0]?.transcript || '').trim();
 
-                    // Ambil pertanyaan setelah kata pemicu
-                    const cleanQ = transcript.replace(/(hai|halo|hey|hei)\s+(ema|emma|emu)[,\s]*/i, '').trim();
+                if (!result.isFinal) {
+                    if (interimText) {
+                        document.getElementById('userHeard').textContent = 'Mendengar: "' + interimText + '..."';
+                    }
+                    return;
+                }
+
+                let detected = null;
+                let bestTranscript = interimText;
+                for (let i = 0; i < result.length; i++) {
+                    const alt = (result[i]?.transcript || '').trim();
+                    const hit = detectWakeWord(alt);
+                    if (hit) {
+                        detected = hit;
+                        bestTranscript = alt;
+                        break;
+                    }
+                }
+
+                if (detected) {
+                    setPersona(detected.persona);
                     setExpression('listening');
-
-                    if (cleanQ.length > 2) {
-                        askBot(cleanQ);
+                    if (detected.query.length >= 2) {
+                        askBot(detected.query);
                     } else {
-                        const greet = currentPersona === 'emu'
-                            ? 'Halo! Aku EMU, ada yang bisa aku bantu?'
-                            : 'Hai! Aku EMA, mau tanya apa tentang madrasah?';
+                        endChatAfterSpeak = false;
+                        const greet = detected.persona === 'emu'
+                            ? 'Halo! Aku EMU, ada yang mau ditanyain?'
+                            : 'Hai! Aku EMA, mau ngobrol atau tanya apa nih?';
+                        document.getElementById('userHeard').textContent = 'Kamu: "' + bestTranscript + '"';
                         document.getElementById('botReply').textContent = greet;
                         speak(greet, 'happy');
                     }
+                    return;
+                }
+
+                if ((directMode || Date.now() < activeUntil) && bestTranscript.length >= 2) {
+                    setExpression('listening');
+                    askBot(bestTranscript);
+                    return;
+                }
+
+                if (bestTranscript) {
+                    document.getElementById('userHeard').textContent = 'Terdengar (standby): "' + bestTranscript + '" — panggil Hai Ema/Emu atau nyalakan Mode Bebas';
+                }
+            };
+
+            recognition.onerror = (e) => {
+                if (e.error === 'no-speech' || e.error === 'aborted') return;
+                if (e.error === 'not-allowed') {
+                    isStandby = false;
+                    setStatus('Izin mikrofon ditolak browser. Aktifkan izin mic di ikon gembok URL.');
                 }
             };
 
             recognition.onend = () => {
-                if (isStandby) {
-                    try { recognition.start(); } catch (e) {}
-                }
+                if (!isStandby) return;
+                if (restartTimer) clearTimeout(restartTimer);
+                restartTimer = setTimeout(() => {
+                    if (isStandby) {
+                        try { recognition.start(); } catch (e) {}
+                    }
+                }, 250);
             };
 
-            recognition.start();
+            try { recognition.start(); } catch (e) {}
         }
 
         function submitText(e) {

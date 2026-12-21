@@ -6,14 +6,143 @@ use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class EmaEmuController extends Controller
 {
+    private const AGENDA_KEY = 'ema_emu_agendas';
+
+    private const ALLOWED_TARGETS = [
+        'Semua',
+        'Kelas X',
+        'Kelas XI',
+        'Kelas XII',
+        'Guru & Staf',
+    ];
+
     // Menampilkan halaman layar penuh (Kiosk) EMA & EMU
     public function index()
     {
         $settings = Setting::pluck('value', 'key')->toArray();
-        return view('ema-emu', compact('settings'));
+        $today = Carbon::now('Asia/Jakarta')->startOfDay();
+        $allAgendas = $this->loadAgendas($settings);
+        $activeAgendas = $this->filterActiveAgendas($allAgendas, $today);
+
+        // Ambil agenda hari ini & besok (atau 3 agenda aktif terdekat) untuk strip layar kiosk
+        $tomorrowStr = $today->copy()->addDay()->toDateString();
+        $todayStr = $today->toDateString();
+
+        $kioskAgendas = array_values(array_filter(
+            $activeAgendas,
+            fn ($a) => $a['date_start'] <= $tomorrowStr && $a['date_end'] >= $todayStr
+        ));
+
+        if (empty($kioskAgendas)) {
+            $kioskAgendas = array_slice($activeAgendas, 0, 3);
+        } else {
+            $kioskAgendas = array_slice($kioskAgendas, 0, 4);
+        }
+
+        foreach ($kioskAgendas as &$item) {
+            $item['badge'] = $this->agendaBadge($item, $today);
+            $item['date_label'] = $this->formatAgendaDateRange($item['date_start'], $item['date_end']);
+        }
+        unset($item);
+
+        return view('ema-emu', compact('settings', 'kioskAgendas'));
+    }
+
+    // Halaman Admin: Kelola Agenda & Pengumuman (Zero-Migration via Setting JSON)
+    public function agendaIndex()
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $today = Carbon::now('Asia/Jakarta')->startOfDay();
+        $agendas = $this->loadAgendas($settings);
+
+        foreach ($agendas as &$item) {
+            $item['badge'] = $this->agendaBadge($item, $today);
+            $item['is_past'] = $item['date_end'] < $today->toDateString();
+            $item['date_label'] = $this->formatAgendaDateRange($item['date_start'], $item['date_end']);
+        }
+        unset($item);
+
+        return view('admin.agenda', compact('settings', 'agendas'));
+    }
+
+    // Simpan atau Update Agenda
+    public function agendaStore(Request $request)
+    {
+        $validated = $request->validate([
+            'id'         => 'nullable|string|max:40',
+            'title'      => 'required|string|max:140',
+            'date_start' => 'required|date_format:Y-m-d',
+            'date_end'   => 'nullable|date_format:Y-m-d',
+            'time'       => 'nullable|string|max:100',
+            'location'   => 'nullable|string|max:150',
+            'target'     => 'required|in:' . implode(',', self::ALLOWED_TARGETS),
+            'uniform'    => 'nullable|string|max:150',
+            'details'    => 'nullable|string|max:500',
+        ]);
+
+        $dateStart = $validated['date_start'];
+        $dateEnd = !empty($validated['date_end']) && $validated['date_end'] >= $dateStart
+            ? $validated['date_end']
+            : $dateStart;
+
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $agendas = $this->loadAgendas($settings);
+
+        $inputId = trim((string) ($validated['id'] ?? ''));
+        $record = [
+            'id'         => $inputId !== '' ? preg_replace('/[^a-zA-Z0-9_-]/', '', $inputId) : Str::lower(Str::random(10)),
+            'title'      => trim($validated['title']),
+            'date_start' => $dateStart,
+            'date_end'   => $dateEnd,
+            'time'       => trim((string) ($validated['time'] ?? '')),
+            'location'   => trim((string) ($validated['location'] ?? '')),
+            'target'     => $validated['target'],
+            'uniform'    => trim((string) ($validated['uniform'] ?? '')),
+            'details'    => trim((string) ($validated['details'] ?? '')),
+        ];
+
+        $updated = false;
+        if ($inputId !== '') {
+            foreach ($agendas as $idx => $existing) {
+                if ((string) ($existing['id'] ?? '') === $record['id']) {
+                    $agendas[$idx] = $record;
+                    $updated = true;
+                    break;
+                }
+            }
+        }
+
+        if (!$updated) {
+            $agendas[] = $record;
+        }
+
+        $this->saveAgendas($agendas);
+
+        return redirect()
+            ->route('admin.agenda.index')
+            ->with('success', $updated ? 'Agenda berhasil diperbarui dan langsung aktif di EMA & EMU.' : 'Agenda baru berhasil disimpan dan langsung aktif di EMA & EMU.');
+    }
+
+    // Hapus Agenda
+    public function agendaDelete(string $id)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $agendas = $this->loadAgendas($settings);
+
+        $filtered = array_values(array_filter(
+            $agendas,
+            fn ($item) => (string) ($item['id'] ?? '') !== $id
+        ));
+
+        $this->saveAgendas($filtered);
+
+        return redirect()
+            ->route('admin.agenda.index')
+            ->with('success', 'Agenda berhasil dihapus.');
     }
 
     // Menerima pertanyaan suara/teks dan mengembalikan jawaban + ekspresi
@@ -28,6 +157,7 @@ class EmaEmuController extends Controller
         $question = trim($request->input('question'));
         $persona  = $request->input('persona', 'ema');
         $botName  = $persona === 'emu' ? 'EMU' : 'EMA';
+        $today    = Carbon::now('Asia/Jakarta')->startOfDay();
         $timeInfo = $this->getCurrentTimeWib();
 
         // 1. Kumpulkan data asli madrasah secara real-time
@@ -51,6 +181,10 @@ class EmaEmuController extends Controller
         $email          = trim($settings['email'] ?? '');
         $extraKnowledge = trim($settings['ema_emu_knowledge'] ?? '');
 
+        $allAgendas = $this->loadAgendas($settings);
+        $activeAgendas = $this->filterActiveAgendas($allAgendas, $today);
+        $agendaPromptBlock = $this->buildAgendaPromptBlock(array_slice($activeAgendas, 0, 20), $today);
+
         $apiKey = !empty($settings['gemini_api_key'])
             ? trim($settings['gemini_api_key'])
             : env('GEMINI_API_KEY');
@@ -70,9 +204,10 @@ class EmaEmuController extends Controller
             'phone'          => $phone,
             'email'          => $email,
             'extraKnowledge' => $extraKnowledge,
+            'agendas'        => $activeAgendas,
         ];
 
-        // Rapikan riwayat obrolan terakhir agar AI nyambung saat diajak ngobrol beruntun
+        // Rapikan riwayat obrolan terakhir agar AI nyambung
         $chatHistoryInput = $request->input('history', []);
         $historyLines = [];
         if (is_array($chatHistoryInput)) {
@@ -94,7 +229,7 @@ class EmaEmuController extends Controller
         $apiBusy = false;
         $modelStatus = [];
 
-        // 2. Otak AI Gemini (dengan konteks waktu WIB, riwayat obrolan, dan cadangan model)
+        // 2. Otak AI Gemini (dengan konteks waktu WIB, agenda bertanggal, dan riwayat obrolan)
         if (!empty($apiKey)) {
             $personaStyle = $persona === 'emu'
                 ? 'santai, asik, jenaka tapi tetap sopan dan keren'
@@ -104,10 +239,13 @@ class EmaEmuController extends Controller
                 . "Kepribadianmu: {$personaStyle}. "
                 . "Gaya bicaramu natural seperti teman ngobrol di lobi madrasah (tidak kaku), singkat (maksimal 2-3 kalimat agar enak dibacakan suara), dan jangan memakai simbol bintang, bullet, atau markdown.\n"
                 . "Waktu sekarang (WIB): {$timeInfo['full']}.\n"
-                . "ATURAN KECERDASAN & HUMOR:\n"
-                . "- Jika sapaan waktu lawan bicara tidak cocok dengan jam WIB sekarang (contoh: bilang selamat pagi padahal sudah malam), balas dengan candaan ringan sambil menyebut waktu aslinya.\n"
-                . "- Jika pertanyaan ngaco, iseng, bercanda, atau di luar topik madrasah, jangan kaku menolak—tanggapi secara kreatif, lucu, sopan, dan nyambung.\n"
-                . "- Jika ditanya fakta resmi madrasah, jawab akurat berdasarkan data berikut (jangan mengarang angka).\n"
+                . "Besok adalah hari {$timeInfo['tomorrow']}, {$this->formatIndonesianDate($today->copy()->addDay())}.\n"
+                . "ATURAN PENTING:\n"
+                . "- Jika ada Agenda Khusus di tanggal yang ditanyakan dan memiliki Seragam Khusus, seragam khusus itu WAJIB mengalahkan jadwal seragam rutin harian.\n"
+                . "- Perhatikan sasaran kelas (Semua / Kelas X / Kelas XI / Kelas XII / Guru & Staf) jika penanya menyebut kelasnya.\n"
+                . "- Jika sapaan waktu tidak cocok dengan jam WIB sekarang (contoh: selamat pagi saat malam), balas dengan candaan ringan sambil menyebut waktu aslinya.\n"
+                . "- Jika pertanyaan ngaco, iseng, atau di luar topik madrasah, tanggapi kreatif, lucu, dan sopan.\n"
+                . "- Jika ditanya fakta/agenda resmi madrasah, jawab akurat dari data berikut (jangan mengarang tanggal atau angka).\n"
                 . "Data resmi madrasah saat ini:\n"
                 . "- Nama Madrasah: {$schoolName}\n"
                 . "- Kepala Madrasah: {$headmaster}\n"
@@ -121,12 +259,12 @@ class EmaEmuController extends Controller
                 . "- Alamat: " . ($address ?: '-') . "\n"
                 . "- Kontak/WA: " . ($phone ?: '-') . "\n"
                 . "- Email: " . ($email ?: '-') . "\n"
-                . ($extraKnowledge !== '' ? "- Info Tambahan: {$extraKnowledge}\n" : '')
+                . ($extraKnowledge !== '' ? "- Aturan & Info Tetap (Rutin): {$extraKnowledge}\n" : '')
+                . "\nAgenda & Pengumuman Resmi Mendatang:\n{$agendaPromptBlock}\n"
                 . $historyBlock
                 . "\nATURAN WAJIB: Awali jawabanmu dengan salah satu tag emosi ini: [SENANG], [BERCANDA], [RAMAH], [MIKIR], atau [SEDIH]. "
                 . "Contoh: [BERCANDA] Walah, ini sudah malam jam {$timeInfo['clock']} WIB lho, bukan pagi lagi!";
 
-            // Model utama + cadangan (timeout 12 detik per model)
             $models = ['gemini-4-hydrogen', 'gemini-3.8-flash'];
 
             foreach ($models as $model) {
@@ -162,8 +300,8 @@ class EmaEmuController extends Controller
             $modelStatus['api_key'] = 'KOSONG';
         }
 
-        // 3. Fallback Lokal Cerdas (sadar waktu WIB, baca Pengetahuan Tambahan, dan bisa bercanda)
-        $local = $this->localAnswer($question, $botName, $schoolData, $timeInfo);
+        // 3. Fallback Lokal Cerdas (sadar waktu WIB, agenda bertanggal + override seragam, info tetap, dan humor)
+        $local = $this->localAnswer($question, $botName, $schoolData, $timeInfo, $today);
         if ($local !== null) {
             $local['model_status'] = $modelStatus;
             return response()->json($local);
@@ -171,9 +309,9 @@ class EmaEmuController extends Controller
 
         if ($apiBusy) {
             $busyReplies = [
-                "Waduh, pertanyaanmu unik nih sampai otak AI {$botName} lagi ngantri sebentar di server. Coba ulangi beberapa detik lagi, atau tanya seputar madrasah dulu ya!",
-                "Haha, server AI {$botName} lagi rame banget nih jam {$timeInfo['clock']} WIB. Sabar sebentar lalu coba tanya lagi, atau ngobrol info sekolah dulu yuk!",
-                "Ups, koneksi otak panjangku lagi padat antrean sementara nih. Sambil nunggu, {$botName} tetap siap jawab info siswa, guru, visi, misi, atau seragam kok!",
+                "Waduh, pertanyaanmu unik nih sampai otak AI {$botName} lagi ngantri sebentar di server. Coba ulangi beberapa detik lagi, atau tanya seputar agenda, seragam, visi, misi, siswa, dan guru dulu ya!",
+                "Haha, server AI {$botName} lagi rame banget nih jam {$timeInfo['clock']} WIB. Sabar sebentar lalu coba tanya lagi, atau cek agenda besok dan info sekolah dulu yuk!",
+                "Ups, koneksi otak panjangku lagi padat antrean sementara nih. Sambil nunggu, {$botName} tetap siap jawab jadwal acara, pengumuman, seragam, visi, misi, atau jumlah siswa kok!",
             ];
 
             return response()->json([
@@ -184,7 +322,7 @@ class EmaEmuController extends Controller
         }
 
         $fallbackReplies = [
-            "Haha, pertanyaanmu bikin sirkuit {$botName} mikir keras nih! Aku paling jago soal visi, misi, sejarah, siswa, guru, ekskul, atau jam dan seragam sekolah.",
+            "Haha, pertanyaanmu bikin sirkuit {$botName} mikir keras nih! Aku paling jago soal agenda, pengumuman, seragam, visi, misi, sejarah, siswa, guru, atau ekskul.",
             "Waduh, aku {$botName} belum nangkep maksudnya nih. Coba tanya dengan kalimat lain atau soal info {$schoolName} ya!",
         ];
 
@@ -195,19 +333,416 @@ class EmaEmuController extends Controller
         ]);
     }
 
+    private function loadAgendas(array $settings): array
+    {
+        $raw = json_decode($settings[self::AGENDA_KEY] ?? '[]', true);
+        if (!is_array($raw)) {
+            return [];
+        }
+
+        $clean = [];
+        foreach ($raw as $item) {
+            if (!is_array($item)) {
+                continue;
+            }
+            $title = trim((string) ($item['title'] ?? ''));
+            $start = $this->parseDateSafe((string) ($item['date_start'] ?? ''));
+            if ($title === '' || $start === null) {
+                continue;
+            }
+            $end = $this->parseDateSafe((string) ($item['date_end'] ?? ''));
+            if ($end === null || $end->lt($start)) {
+                $end = $start->copy();
+            }
+
+            $target = (string) ($item['target'] ?? 'Semua');
+            if (!in_array($target, self::ALLOWED_TARGETS, true)) {
+                $target = 'Semua';
+            }
+
+            $clean[] = [
+                'id'         => preg_replace('/[^a-zA-Z0-9_-]/', '', (string) ($item['id'] ?? '')) ?: Str::lower(Str::random(10)),
+                'title'      => $title,
+                'date_start' => $start->toDateString(),
+                'date_end'   => $end->toDateString(),
+                'time'       => trim((string) ($item['time'] ?? '')),
+                'location'   => trim((string) ($item['location'] ?? '')),
+                'target'     => $target,
+                'uniform'    => trim((string) ($item['uniform'] ?? '')),
+                'details'    => trim((string) ($item['details'] ?? '')),
+            ];
+        }
+
+        usort($clean, fn ($a, $b) => strcmp($a['date_start'], $b['date_start']));
+        return $clean;
+    }
+
+    private function saveAgendas(array $agendas): void
+    {
+        usort($agendas, fn ($a, $b) => strcmp($a['date_start'], $b['date_start']));
+        Setting::updateOrCreate(
+            ['key' => self::AGENDA_KEY],
+            ['value' => json_encode(array_values($agendas), JSON_UNESCAPED_UNICODE)]
+        );
+    }
+
+    private function filterActiveAgendas(array $agendas, Carbon $today): array
+    {
+        $todayStr = $today->toDateString();
+        return array_values(array_filter(
+            $agendas,
+            fn ($a) => $a['date_end'] >= $todayStr
+        ));
+    }
+
+    private function parseDateSafe(string $dateStr): ?Carbon
+    {
+        $dateStr = trim($dateStr);
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $dateStr)) {
+            return null;
+        }
+        try {
+            return Carbon::createFromFormat('!Y-m-d', $dateStr, 'Asia/Jakarta');
+        } catch (\Throwable $e) {
+            return null;
+        }
+    }
+
+    private function formatIndonesianDate(Carbon $date): string
+    {
+        $days = [0 => 'Minggu', 1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu'];
+        $months = [
+            1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+            5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+            9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+        ];
+
+        return $days[$date->dayOfWeek] . ', ' . $date->day . ' ' . $months[$date->month] . ' ' . $date->year;
+    }
+
+    private function formatAgendaDateRange(string $startStr, string $endStr): string
+    {
+        $start = $this->parseDateSafe($startStr);
+        $end = $this->parseDateSafe($endStr);
+        if (!$start) {
+            return $startStr;
+        }
+        if (!$end || $startStr === $endStr) {
+            return $this->formatIndonesianDate($start);
+        }
+        return $this->formatIndonesianDate($start) . ' s/d ' . $this->formatIndonesianDate($end);
+    }
+
+    private function agendaBadge(array $item, Carbon $today): string
+    {
+        $todayStr = $today->toDateString();
+        $tomorrowStr = $today->copy()->addDay()->toDateString();
+
+        if ($item['date_end'] < $todayStr) {
+            return 'Sudah Lewat';
+        }
+        if ($item['date_start'] <= $todayStr && $item['date_end'] >= $todayStr) {
+            return 'Hari Ini';
+        }
+        if ($item['date_start'] === $tomorrowStr) {
+            return 'Besok';
+        }
+        return 'Akan Datang';
+    }
+
+    private function buildAgendaPromptBlock(array $activeAgendas, Carbon $today): string
+    {
+        if (empty($activeAgendas)) {
+            return '- Belum ada agenda atau pengumuman khusus mendatang.';
+        }
+
+        $lines = [];
+        foreach ($activeAgendas as $a) {
+            $badge = $this->agendaBadge($a, $today);
+            $dateLabel = $this->formatAgendaDateRange($a['date_start'], $a['date_end']);
+            $parts = ["[{$badge}] {$dateLabel} — {$a['title']} (Sasaran: {$a['target']})"];
+            if ($a['time'] !== '') {
+                $parts[] = "Jam: {$a['time']}";
+            }
+            if ($a['location'] !== '') {
+                $parts[] = "Lokasi: {$a['location']}";
+            }
+            if ($a['uniform'] !== '') {
+                $parts[] = "Seragam Khusus: {$a['uniform']}";
+            }
+            if ($a['details'] !== '') {
+                $parts[] = "Info: {$a['details']}";
+            }
+            $lines[] = '- ' . implode(' | ', $parts);
+        }
+
+        return implode("\n", $lines);
+    }
+
+    private function formatAgendaSentence(array $a): string
+    {
+        $dateLabel = $this->formatAgendaDateRange($a['date_start'], $a['date_end']);
+        $text = "{$a['title']} pada {$dateLabel}";
+        if ($a['target'] !== 'Semua') {
+            $text .= " untuk {$a['target']}";
+        }
+        if ($a['time'] !== '') {
+            $text .= ", pukul {$a['time']}";
+        }
+        if ($a['location'] !== '') {
+            $text .= ", di {$a['location']}";
+        }
+        if ($a['uniform'] !== '') {
+            $text .= ". Seragam khusus: {$a['uniform']}";
+        }
+        if ($a['details'] !== '') {
+            $text .= ". {$a['details']}";
+        }
+        return rtrim($text, '.') . '.';
+    }
+
+    private function detectTargetAudience(string $lower): ?string
+    {
+        if (preg_match('/\bkelas\s*(?:12|xii)\b/u', $lower)) {
+            return 'Kelas XII';
+        }
+        if (preg_match('/\bkelas\s*(?:11|xi)\b/u', $lower)) {
+            return 'Kelas XI';
+        }
+        if (preg_match('/\bkelas\s*(?:10|x)\b/u', $lower)) {
+            return 'Kelas X';
+        }
+        if (preg_match('/\b(?:guru|staf|tendik)\b/u', $lower)) {
+            return 'Guru & Staf';
+        }
+        return null;
+    }
+
+    private function detectQueryDate(string $lower, Carbon $today): ?array
+    {
+        $days = [0 => 'Minggu', 1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu'];
+
+        if (str_contains($lower, 'lusa')) {
+            $d = $today->copy()->addDays(2);
+            return ['date' => $d, 'label' => 'lusa', 'dayName' => $days[$d->dayOfWeek]];
+        }
+        if (str_contains($lower, 'besok') || str_contains($lower, 'esok')) {
+            $d = $today->copy()->addDay();
+            return ['date' => $d, 'label' => 'besok', 'dayName' => $days[$d->dayOfWeek]];
+        }
+        if (str_contains($lower, 'hari ini')) {
+            return ['date' => $today->copy(), 'label' => 'hari ini', 'dayName' => $days[$today->dayOfWeek]];
+        }
+
+        $dayMap = [
+            'minggu' => 0, 'ahad' => 0,
+            'senin' => 1,
+            'selasa' => 2,
+            'rabu' => 3,
+            'kamis' => 4,
+            'jumat' => 5,
+            'sabtu' => 6,
+        ];
+        $normalized = str_replace(["jum'at", 'jum’at'], 'jumat', $lower);
+
+        if (preg_match('/\b(minggu|ahad|senin|selasa|rabu|kamis|jumat|sabtu)\b/u', $normalized, $m)) {
+            $targetDow = $dayMap[$m[1]];
+            $diff = ($targetDow - $today->dayOfWeek + 7) % 7;
+            if ($diff === 0 && str_contains($normalized, 'depan')) {
+                $diff = 7;
+            }
+            $d = $today->copy()->addDays($diff);
+            $label = $diff === 0 ? 'hari ini (' . $days[$d->dayOfWeek] . ')' : ($diff === 1 ? 'besok (' . $days[$d->dayOfWeek] . ')' : 'hari ' . $days[$d->dayOfWeek]);
+            return ['date' => $d, 'label' => $label, 'dayName' => $days[$d->dayOfWeek]];
+        }
+
+        return null;
+    }
+
+    private function audienceMatches(array $agenda, ?string $audience): bool
+    {
+        if ($audience === null) {
+            return true;
+        }
+        return $agenda['target'] === 'Semua' || $agenda['target'] === $audience;
+    }
+
+    private function handleAgendaOrUniformQuery(string $q, array $agendas, array $d, Carbon $today): ?array
+    {
+        $lower = mb_strtolower($q);
+        $audience = $this->detectTargetAudience($lower);
+        $dateInfo = $this->detectQueryDate($lower, $today);
+
+        $asksUniform = $this->containsAny($lower, ['seragam', 'baju', 'pakaian', 'pakai apa', 'kostum', 'dress code']);
+        $asksAgendaList = $this->containsAny($lower, ['acara', 'agenda', 'kegiatan', 'pengumuman', 'jadwal', 'ada apa', 'info terbaru']);
+        $asksWeek = $this->containsAny($lower, ['minggu ini', 'pekan ini']);
+        $asksWhen = $this->containsAny($lower, ['kapan', 'tanggal berapa', 'tgl berapa', 'hari apa sih']);
+
+        // A. Pertanyaan soal Seragam (prioritas: seragam khusus agenda pada tanggal tsb -> baru seragam rutin!)
+        if ($asksUniform) {
+            $checkDate = $dateInfo ? $dateInfo['date'] : $today->copy();
+            $checkLabel = $dateInfo ? $dateInfo['label'] : 'hari ini';
+            $checkDayName = $dateInfo ? $dateInfo['dayName'] : $this->formatDayName($today);
+            $dateStr = $checkDate->toDateString();
+
+            $specialUniformAgendas = array_values(array_filter(
+                $agendas,
+                fn ($a) => $a['date_start'] <= $dateStr
+                    && $a['date_end'] >= $dateStr
+                    && $a['uniform'] !== ''
+                    && $this->audienceMatches($a, $audience)
+            ));
+
+            if (!empty($specialUniformAgendas)) {
+                $a = $specialUniformAgendas[0];
+                $dateLabel = $this->formatIndonesianDate($checkDate);
+                $targetNote = $a['target'] !== 'Semua' ? " ({$a['target']})" : '';
+                return [
+                    'reply'   => "Khusus {$checkLabel}, {$dateLabel}, karena ada agenda {$a['title']}{$targetNote}, seragam yang dipakai adalah {$a['uniform']}." . ($a['details'] !== '' ? " {$a['details']}" : ''),
+                    'emotion' => 'happy',
+                ];
+            }
+
+            // Jika user menyebut hari/besok/lusa, cari jadwal rutin seragam di Pengetahuan Tambahan
+            if ($dateInfo) {
+                $byDay = $this->searchExtraKnowledge("seragam {$checkDayName}", $d['extraKnowledge'] ?? '', 2);
+                if ($byDay !== null) {
+                    return [
+                        'reply'   => "Untuk {$checkLabel} ({$checkDayName}), tidak ada seragam khusus di agenda. Jadwal rutinnya: {$byDay['reply']}",
+                        'emotion' => 'happy',
+                    ];
+                }
+            }
+
+            $generalUniform = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 1);
+            if ($generalUniform !== null) {
+                return $generalUniform;
+            }
+        }
+
+        // B. Pertanyaan Agenda pada tanggal tertentu (hari ini / besok / lusa / nama hari)
+        if ($dateInfo && ($asksAgendaList || $this->containsAny($lower, ['libur', 'rapat', 'ujian', 'upacara', 'perpisahan']))) {
+            $dateStr = $dateInfo['date']->toDateString();
+            $dateLabel = $this->formatIndonesianDate($dateInfo['date']);
+            $matches = array_values(array_filter(
+                $agendas,
+                fn ($a) => $a['date_start'] <= $dateStr
+                    && $a['date_end'] >= $dateStr
+                    && $this->audienceMatches($a, $audience)
+            ));
+
+            if (!empty($matches)) {
+                $sentences = array_map(fn ($a) => $this->formatAgendaSentence($a), array_slice($matches, 0, 3));
+                return [
+                    'reply'   => "Agenda untuk {$dateInfo['label']} ({$dateLabel}): " . implode(' Selain itu, ', $sentences),
+                    'emotion' => 'happy',
+                ];
+            }
+
+            $audNote = $audience ? " khusus {$audience}" : '';
+            return [
+                'reply'   => "Untuk {$dateInfo['label']} ({$dateLabel}) belum ada agenda atau pengumuman khusus{$audNote} yang tercatat. Kegiatan berjalan seperti biasa ya!",
+                'emotion' => 'neutral',
+            ];
+        }
+
+        // C. Pertanyaan Agenda minggu ini atau daftar agenda terdekat
+        if ($asksWeek) {
+            $endWeekStr = $today->copy()->addDays(6)->toDateString();
+            $matches = array_values(array_filter(
+                $agendas,
+                fn ($a) => $a['date_start'] <= $endWeekStr && $this->audienceMatches($a, $audience)
+            ));
+
+            if (!empty($matches)) {
+                $list = array_map(fn ($a) => $this->formatAgendaSentence($a), array_slice($matches, 0, 3));
+                return [
+                    'reply'   => 'Agenda minggu ini di antaranya: ' . implode(' ', $list),
+                    'emotion' => 'happy',
+                ];
+            }
+            return [
+                'reply'   => 'Untuk minggu ini belum ada agenda atau pengumuman khusus yang terdaftar.',
+                'emotion' => 'neutral',
+            ];
+        }
+
+        // D. Pencarian agenda berdasarkan kata kunci (misal: "kapan perpisahan?", "tanggal rapat", "info classmeeting")
+        $genericWords = [
+            'apa', 'saja', 'siapa', 'dimana', 'mana', 'kapan', 'berapa', 'bagaimana', 'kenapa',
+            'mengapa', 'apakah', 'adalah', 'untuk', 'yang', 'dan', 'atau', 'di', 'ke', 'dari',
+            'pada', 'dengan', 'ini', 'itu', 'ya', 'yah', 'nih', 'dong', 'ema', 'emu', 'hai',
+            'halo', 'mau', 'bisa', 'ada', 'tanggal', 'tgl', 'hari', 'bulan', 'tahun', 'besok',
+            'lusa', 'acara', 'agenda', 'kegiatan', 'pengumuman', 'jadwal', 'info', 'tahu',
+            'madrasah', 'sekolah', 'siswa', 'kelas', 'seragam', 'baju', 'pakaian', 'pakai',
+            'minggu', 'depan', 'sekarang', 'tentang', 'soal', 'nanti',
+        ];
+        $qClean = preg_replace('/[^a-z0-9\s]+/u', ' ', $lower);
+        $qWords = array_values(array_unique(array_filter(
+            preg_split('/\s+/', trim($qClean)),
+            fn ($w) => mb_strlen($w) >= 4 && !in_array($w, $genericWords, true)
+        )));
+
+        if (!empty($qWords) && !empty($agendas)) {
+            $bestAgenda = null;
+            $bestScore = 0;
+
+            foreach ($agendas as $a) {
+                if (!$this->audienceMatches($a, $audience)) {
+                    continue;
+                }
+                $haystack = mb_strtolower($a['title'] . ' ' . $a['details'] . ' ' . $a['location'] . ' ' . $a['uniform']);
+                $score = 0;
+                foreach ($qWords as $w) {
+                    if (str_contains($haystack, $w)) {
+                        $score += str_contains(mb_strtolower($a['title']), $w) ? 2 : 1;
+                    }
+                }
+                if ($score > $bestScore) {
+                    $bestScore = $score;
+                    $bestAgenda = $a;
+                }
+            }
+
+            if ($bestAgenda !== null && ($bestScore >= 2 || $asksWhen || $asksAgendaList)) {
+                return [
+                    'reply'   => $this->formatAgendaSentence($bestAgenda),
+                    'emotion' => 'happy',
+                ];
+            }
+        }
+
+        // E. Pertanyaan umum "ada agenda / pengumuman apa?" tanpa menyebut tanggal atau judul
+        if ($asksAgendaList && !$dateInfo && !$asksWhen && empty($qWords)) {
+            $filtered = array_values(array_filter($agendas, fn ($a) => $this->audienceMatches($a, $audience)));
+            if (!empty($filtered)) {
+                $list = array_map(fn ($a) => $this->formatAgendaSentence($a), array_slice($filtered, 0, 3));
+                return [
+                    'reply'   => 'Agenda terdekat di madrasah: ' . implode(' ', $list),
+                    'emotion' => 'happy',
+                ];
+            }
+            return [
+                'reply'   => 'Saat ini belum ada agenda atau pengumuman khusus yang terdaftar.',
+                'emotion' => 'neutral',
+            ];
+        }
+
+        return null;
+    }
+
+    private function formatDayName(Carbon $date): string
+    {
+        $days = [0 => 'Minggu', 1 => 'Senin', 2 => 'Selasa', 3 => 'Rabu', 4 => 'Kamis', 5 => 'Jumat', 6 => 'Sabtu'];
+        return $days[$date->dayOfWeek];
+    }
+
     private function getCurrentTimeWib(): array
     {
         $now = Carbon::now('Asia/Jakarta');
-        $dayNames = [
-            0 => 'Minggu',
-            1 => 'Senin',
-            2 => 'Selasa',
-            3 => 'Rabu',
-            4 => 'Kamis',
-            5 => 'Jumat',
-            6 => 'Sabtu',
-        ];
-        $monthNames = [
+        $dayName = $this->formatDayName($now);
+        $tomorrowName = $this->formatDayName($now->copy()->addDay());
+        $months = [
             1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
             5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
             9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
@@ -224,9 +759,7 @@ class EmaEmuController extends Controller
             $period = 'malam';
         }
 
-        $dayName = $dayNames[$now->dayOfWeek];
-        $tomorrowName = $dayNames[($now->dayOfWeek + 1) % 7];
-        $dateStr = $now->day . ' ' . $monthNames[$now->month] . ' ' . $now->year;
+        $dateStr = $now->day . ' ' . $months[$now->month] . ' ' . $now->year;
         $clock = $now->format('H:i');
 
         return [
@@ -360,12 +893,12 @@ class EmaEmuController extends Controller
         return null;
     }
 
-    private function localAnswer(string $q, string $botName, array $d, array $t): ?array
+    private function localAnswer(string $q, string $botName, array $d, array $t, Carbon $today): ?array
     {
         $lower = trim(mb_strtolower($q));
         $clean = trim(preg_replace('/[^a-z0-9\s]+/u', ' ', $lower));
 
-        // 1. Sapaan waktu (cek apakah cocok atau kebalik dengan jam WIB asli!)
+        // 1. Sapaan waktu (cek apakah cocok atau kebalik dengan jam WIB asli)
         $greeted = null;
         if (preg_match('/\b(?:selamat|met|slmt)\s+(pagi|siang|sore|malam)\b/u', $clean, $m)) {
             $greeted = $m[1];
@@ -394,7 +927,13 @@ class EmaEmuController extends Controller
             ];
         }
 
-        // 2. Pertanyaan jam, hari, dan tanggal real-time WIB
+        // 2. Cek Agenda, Pengumuman, & Override Seragam Khusus lebih dulu!
+        $agendaHit = $this->handleAgendaOrUniformQuery($q, $d['agendas'] ?? [], $d, $today);
+        if ($agendaHit !== null) {
+            return $agendaHit;
+        }
+
+        // 3. Pertanyaan jam, hari, dan tanggal real-time WIB
         if ($this->containsAny($lower, ['jam berapa', 'pukul berapa'])) {
             return [
                 'reply'   => "Sekarang pukul {$t['clock']} WIB waktu {$t['period']}, hari {$t['day']} tanggal {$t['date']}.",
@@ -414,13 +953,13 @@ class EmaEmuController extends Controller
             ];
         }
 
-        // 3. Prioritaskan Pengetahuan Tambahan jika cocok >= 2 kata kunci (cth: seragam + senin)
+        // 4. Pengetahuan Tambahan (cocok >= 2 kata kunci)
         $extraStrong = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 2);
         if ($extraStrong !== null) {
             return $extraStrong;
         }
 
-        // 4. Data resmi madrasah
+        // 5. Data resmi madrasah
         if (str_contains($lower, 'visi') && $d['vision'] !== '') {
             return [
                 'reply'   => "Visi {$d['schoolName']} adalah: " . preg_replace('/\s+/', ' ', $d['vision']),
@@ -503,13 +1042,13 @@ class EmaEmuController extends Controller
             ];
         }
 
-        // 5. Pengetahuan tambahan cocok 1 kata kunci (cth: "seragam apa?")
+        // 6. Pengetahuan tambahan cocok 1 kata kunci
         $extraSingle = $this->searchExtraKnowledge($q, $d['extraKnowledge'] ?? '', 1);
         if ($extraSingle !== null) {
             return $extraSingle;
         }
 
-        // 6. Candaan, obrolan santai, & respon pertanyaan ngaco
+        // 7. Candaan, obrolan santai, & respon pertanyaan ngaco
         if ($this->containsAny($lower, ['budeg', 'tuli', 'gak denger', 'ga denger', 'kurang denger', 'susah banget'])) {
             return [
                 'reply' => $this->pick([
@@ -639,7 +1178,7 @@ class EmaEmuController extends Controller
         }
         if ($this->containsAny($lower, ['halo', 'hai', 'hey', 'siapa kamu', 'siapa nama'])) {
             return [
-                'reply'   => "Halo! Aku {$botName}, maskot AI {$d['schoolName']}. Langsung ngobrol aja, mau tanya info madrasah atau sekadar bercanda juga boleh!",
+                'reply'   => "Halo! Aku {$botName}, maskot AI {$d['schoolName']}. Langsung ngobrol aja, mau tanya agenda besok, seragam, info madrasah, atau bercanda juga boleh!",
                 'emotion' => 'happy',
             ];
         }

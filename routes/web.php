@@ -40,6 +40,12 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     // Profil & Tema
     Route::post('/settings', [AdminController::class, 'updateSettings'])->name('settings.update');
 
+        // Agenda & Pengumuman (EMA & EMU)
+    Route::get('/agenda', [EmaEmuController::class, 'agendaIndex'])->name('agenda.index');
+    Route::post('/agenda', [EmaEmuController::class, 'agendaStore'])->name('agenda.store');
+    Route::delete('/agenda/{id}', [EmaEmuController::class, 'agendaDelete'])->name('agenda.delete');
+
+
     // Portal Aplikasi
     Route::post('/apps', [AdminController::class, 'storeApp'])->name('apps.store');
     Route::put('/apps/{app}', [AdminController::class, 'updateApp'])->name('apps.update');

@@ -49,6 +49,13 @@
                 @endif
             @endforeach
 
+                    <a href="{{ route('admin.agenda.index') }}"
+           class="flex items-center gap-3 px-3 py-2.5 rounded-lg text-emerald-100 hover:bg-emerald-800/70 transition">
+            <i class="fa-solid fa-calendar-days w-5 text-center"></i>
+            <span>Agenda & Pengumuman</span>
+        </a>
+
+
             <div class="pt-4 mt-4 border-t border-emerald-800 space-y-1">
                 <a href="{{ route('home') }}" target="_blank" class="flex items-center gap-3 px-3 py-2 rounded-lg text-emerald-200 hover:bg-emerald-800">
                     <i class="fa-solid fa-arrow-up-right-from-square w-5 text-center"></i>
