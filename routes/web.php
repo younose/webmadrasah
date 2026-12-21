@@ -17,6 +17,11 @@ Route::get('/kelulusan', [HomeController::class, 'showGraduation'])->name('gradu
 Route::post('/kelulusan/cek', [HomeController::class, 'checkGraduation'])->name('graduation.check');
 Route::get('/kelulusan/skl/{nisn}', [HomeController::class, 'downloadSkl'])->name('graduation.skl');
 
+// Sudut Literasi Publik
+Route::get('/literasi', [HomeController::class, 'showLiteracy'])->name('literacy.index');
+Route::get('/literasi/{slug}', [HomeController::class, 'showLiteracyDetail'])->name('literacy.show');
+
+
 // Autentikasi Admin & Staf
 Route::get('/login', [AdminController::class, 'showLogin'])->name('login');
 Route::post('/login', [AdminController::class, 'login'])->middleware('throttle:5,1')->name('login.post');
@@ -38,6 +43,11 @@ Route::middleware('auth')->prefix('admin')->name('admin.')->group(function () {
     // Berita
     Route::post('/posts', [AdminController::class, 'storePost'])->name('posts.store');
     Route::delete('/posts/{post}', [AdminController::class, 'destroyPost'])->name('posts.destroy');
+
+        // Sudut Literasi (Karya Siswa & Staf)
+    Route::post('/literacy', [AdminController::class, 'storeLiteracy'])->name('literacy.store');
+    Route::delete('/literacy/{id}', [AdminController::class, 'destroyLiteracy'])->name('literacy.destroy');
+
 
     // Galeri
     Route::post('/galleries', [AdminController::class, 'storeGallery'])->name('galleries.store');

@@ -195,5 +195,49 @@ class HomeController extends Controller
         return response()->download($path, $safeName);
     }
 
+
+        // ==================== SUDUT LITERASI ====================
+    public function showLiteracy(Request $request)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $allItems = json_decode($settings['data_literacy'] ?? '[]', true) ?: [];
+
+        $category = $request->get('kategori', 'Semua');
+        $search = trim($request->get('q', ''));
+
+        $literacies = array_values(array_filter($allItems, function ($item) use ($category, $search) {
+            $matchCat = ($category === 'Semua' || ($item['category'] ?? '') === $category);
+            $matchSearch = ($search === '' ||
+                stripos($item['title'] ?? '', $search) !== false ||
+                stripos($item['author_name'] ?? '', $search) !== false);
+            return $matchCat && $matchSearch;
+        }));
+
+        return view('literasi', compact('settings', 'literacies', 'category', 'search'));
+    }
+
+    public function showLiteracyDetail(string $slug)
+    {
+        $settings = Setting::pluck('value', 'key')->toArray();
+        $allItems = json_decode($settings['data_literacy'] ?? '[]', true) ?: [];
+
+        $item = null;
+        foreach ($allItems as $lit) {
+            if (($lit['slug'] ?? '') === $slug) {
+                $item = $lit;
+                break;
+            }
+        }
+
+        if (!$item) {
+            abort(404, 'Karya literasi tidak ditemukan.');
+        }
+
+        $recent = array_slice(array_values(array_filter($allItems, fn($x) => ($x['slug'] ?? '') !== $slug)), 0, 5);
+
+        return view('literasi-detail', compact('settings', 'item', 'recent'));
+    }
+
+
 }
 

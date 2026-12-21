@@ -24,7 +24,8 @@ class AdminController extends Controller
     {
         $userId = $userId ?? Auth::id();
         if ($userId === 1) {
-            return ['settings', 'ppdb', 'graduation', 'students', 'teachers', 'accreditation', 'extracurriculars', 'apps', 'posts', 'galleries', 'staff'];
+            return ['settings', 'ppdb', 'graduation', 'literacy', 'students', 'teachers', 'accreditation', 'extracurriculars', 'apps', 'posts', 'galleries', 'staff'];
+
         }
         $allPerms = json_decode(Setting::getVal('staff_permissions', '{}'), true) ?: [];
         return $allPerms[$userId] ?? [];
@@ -92,6 +93,8 @@ class AdminController extends Controller
         $extracurriculars = json_decode($settings['data_extracurriculars'] ?? '[]', true) ?: [];
         $ppdbList = json_decode($settings['data_ppdb'] ?? '[]', true) ?: [];
         $graduations = json_decode($settings['data_graduations'] ?? '[]', true) ?: [];
+        $literacies = json_decode($settings['data_literacy'] ?? '[]', true) ?: [];
+
 
 
         $staffUsers = $isSuperAdmin ? User::where('id', '!=', 1)->get() : collect();
@@ -99,7 +102,7 @@ class AdminController extends Controller
 
         return view('admin.dashboard', compact(
             'tab', 'permissions', 'isSuperAdmin', 'settings', 'apps', 'posts', 'galleries',
-            'students', 'teachers', 'extracurriculars', 'ppdbList', 'graduations', 'staffUsers', 'allStaffPerms'
+            'students', 'teachers', 'extracurriculars', 'ppdbList', 'graduations', 'literacies', 'staffUsers', 'allStaffPerms'
         ));
 
     }
@@ -895,6 +898,70 @@ class AdminController extends Controller
 
         return redirect()->route('admin.dashboard', ['tab' => 'graduation'])->with('success', 'Semua data kelulusan & file SKL dikosongkan.');
     }
+
+
+        // ==================== SUDUT LITERASI (KARYA SISWA & STAF) ====================
+    public function storeLiteracy(Request $request)
+    {
+        $this->authorizeModule('literacy');
+        $data = $request->validate([
+            'title'       => 'required|string|max:200',
+            'category'    => 'required|string|max:50',
+            'author_name' => 'required|string|max:120',
+            'author_role' => 'required|string|max:50',
+            'content'     => 'required|string',
+            'cover_image' => 'nullable|image|max:3072',
+        ]);
+
+        $coverPath = null;
+        if ($request->hasFile('cover_image')) {
+            $coverPath = $request->file('cover_image')->store('literacy', 'public');
+        }
+
+        $list = json_decode(Setting::getVal('data_literacy', '[]'), true) ?: [];
+        array_unshift($list, [
+            'id'          => uniqid('lit_'),
+            'slug'        => Str::slug($data['title']) . '-' . time(),
+            'title'       => trim($data['title']),
+            'category'    => $data['category'],
+            'author_name' => trim($data['author_name']),
+            'author_role' => $data['author_role'],
+            'author_id'   => Auth::id(),
+            'cover_image' => $coverPath,
+            'content'     => trim($data['content']),
+            'created_at'  => now()->format('d M Y'),
+        ]);
+
+        Setting::setVal('data_literacy', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'literacy'])
+            ->with('success', 'Karya literasi berhasil dipublikasikan!');
+    }
+
+    public function destroyLiteracy(string $id)
+    {
+        $this->authorizeModule('literacy');
+        $list = json_decode(Setting::getVal('data_literacy', '[]'), true) ?: [];
+
+        foreach ($list as $item) {
+            if (($item['id'] ?? '') === $id) {
+                if (!$this->isSuperAdmin() && ($item['author_id'] ?? null) !== Auth::id()) {
+                    abort(403, 'Anda hanya dapat menghapus karya yang Anda tulis sendiri.');
+                }
+                if (!empty($item['cover_image'])) {
+                    Storage::disk('public')->delete($item['cover_image']);
+                }
+                break;
+            }
+        }
+
+        $list = array_values(array_filter($list, fn($l) => ($l['id'] ?? '') !== $id));
+        Setting::setVal('data_literacy', json_encode($list));
+
+        return redirect()->route('admin.dashboard', ['tab' => 'literacy'])
+            ->with('success', 'Karya literasi dihapus.');
+    }
+
 
 
 }
